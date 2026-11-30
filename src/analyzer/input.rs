@@ -3,7 +3,6 @@ use std::{iter::Peekable, str::Chars};
 #[derive(Clone, Copy)]
 pub(super) struct Position {
     pub(super) byte: usize,
-    pub(super) character: usize,
     pub(super) line: usize,
     pub(super) column: usize,
 }
@@ -19,7 +18,6 @@ impl<'a> Input<'a> {
             characters: source.chars().peekable(),
             position: Position {
                 byte: 0,
-                character: 0,
                 line: 1,
                 column: 1,
             },
@@ -33,7 +31,6 @@ impl<'a> Input<'a> {
     pub(super) fn advance(&mut self) {
         let character = self.characters.next().expect("input character before EOF");
         self.position.byte += character.len_utf8();
-        self.position.character += 1;
         if character == '\n' {
             self.position.line += 1;
             self.position.column = 1;

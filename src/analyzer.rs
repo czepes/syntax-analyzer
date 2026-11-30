@@ -137,7 +137,7 @@ impl<'a> Parser<'a> {
         self.messages.push(Message::error(
             start.line,
             start.column,
-            end.character - start.character,
+            fragment.chars().count(),
             format!(
                 "Пропущен недопустимый фрагмент {fragment:?}; ожидалось: {}.",
                 state.expected(),

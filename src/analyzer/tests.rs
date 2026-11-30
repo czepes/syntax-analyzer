@@ -196,5 +196,8 @@ fn long_repetition_uses_no_recursive_stack() {
         "z".repeat(100_000),
         "2".repeat(100_000)
     );
-    assert!(errors(&source).is_empty());
+    let messages = analyze(&source);
+    assert_eq!(messages.len(), 1);
+    assert!(messages[0].text.contains("без ошибок — 1"));
+    assert!(messages[0].kind == Kind::Info);
 }
