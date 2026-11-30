@@ -1,0 +1,15 @@
+[package]
+name = "language-processor"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+eframe = "0.37"
+egui-file-dialog = "0.16"
+arboard = "3"
+egui_commonmark = "0.26.0"
+
+[profile.release]
+opt-level = 3
+lto = true
+strip = true

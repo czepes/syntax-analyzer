@@ -1,0 +1,271 @@
+use eframe::egui::{self, Event, Key, Modifiers};
+
+use super::app_with_text;
+use crate::gui::{
+    APP_TITLE, App, Pending, Purpose,
+    actions::{Action, ViewAction},
+    windows::InfoTopic,
+};
+
+fn frame(app: &mut App, context: &egui::Context, events: Vec<Event>) -> egui::FullOutput {
+    let mut output = context.run_ui(
+        egui::RawInput {
+            events,
+            screen_rect: Some(egui::Rect::from_min_size(
+                egui::Pos2::ZERO,
+                egui::vec2(980.0, 720.0),
+            )),
+            ..Default::default()
+        },
+        |ui| app.show(ui),
+    );
+    output.textures_delta.clear();
+    output
+}
+
+fn key(key: Key, modifiers: Modifiers) -> Event {
+    Event::Key {
+        key,
+        physical_key: None,
+        pressed: true,
+        repeat: false,
+        modifiers,
+    }
+}
+
+fn painted_text(output: &egui::FullOutput) -> String {
+    fn append_text(shape: &egui::Shape, text: &mut String) {
+        match shape {
+            egui::Shape::Text(shape) => {
+                text.push_str(shape.galley.text());
+                text.push('\n');
+            }
+            egui::Shape::Vec(shapes) => {
+                for shape in shapes {
+                    append_text(shape, text);
+                }
+            }
+            _ => {}
+        }
+    }
+
+    let mut text = String::new();
+    for shape in &output.shapes {
+        append_text(&shape.shape, &mut text);
+    }
+    text
+}
+
+fn click_text(app: &mut App, context: &egui::Context, label: &str) -> egui::FullOutput {
+    let _ = frame(app, context, vec![]);
+    let output = frame(app, context, vec![]);
+    let position = output
+        .shapes
+        .iter()
+        .find_map(|shape| match &shape.shape {
+            egui::Shape::Text(text) if text.galley.text() == label => {
+                Some(text.pos + text.galley.rect.center().to_vec2())
+            }
+            _ => None,
+        })
+        .unwrap_or_else(|| panic!("No visible widget with label {label}"));
+    let button_event = |pressed| Event::PointerButton {
+        pos: position,
+        button: egui::PointerButton::Primary,
+        pressed,
+        modifiers: Modifiers::NONE,
+    };
+    let _ = frame(
+        app,
+        context,
+        vec![Event::PointerMoved(position), button_event(true)],
+    );
+    frame(app, context, vec![button_event(false)])
+}
+
+#[test]
+fn typing_and_shortcuts_work_through_the_rendered_editor() {
+    let (mut app, context) = app_with_text("const X: f32 = 1.0;");
+    super::super::install_fonts(&context);
+    let _ = frame(&mut app, &context, vec![]);
+    let _ = frame(&mut app, &context, vec![Event::Text("// ёж\n".into())]);
+    assert_eq!(app.document.text, "// ёж\nconst X: f32 = 1.0;");
+    assert!(app.document.is_modified());
+
+    let _ = frame(&mut app, &context, vec![key(Key::Z, Modifiers::COMMAND)]);
+    assert_eq!(app.document.text, "const X: f32 = 1.0;");
+    let _ = frame(
+        &mut app,
+        &context,
+        vec![key(Key::Z, Modifiers::COMMAND | Modifiers::SHIFT)],
+    );
+    assert_eq!(app.document.text, "// ёж\nconst X: f32 = 1.0;");
+
+    let _ = frame(&mut app, &context, vec![key(Key::F5, Modifiers::NONE)]);
+    assert_eq!(app.status, "Анализ выполнен");
+    assert_eq!(app.messages.len(), 2);
+    assert_eq!(app.last_title, format!("{APP_TITLE} — Новый документ *"));
+
+    let output = frame(&mut app, &context, vec![]);
+    let text = painted_text(&output);
+    assert!(text.contains("Результаты работы"));
+    assert!(text.contains("[демо] Пример сообщения об ошибке"));
+    assert!(text.contains("Анализ выполнен"));
+}
+
+#[test]
+fn file_shortcuts_save_open_and_close_the_document() {
+    let directory = super::files::TestDirectory::new();
+    let path = directory.0.join("document.rs");
+    let (mut app, context) = app_with_text("original");
+    app.document.path = Some(path.clone());
+    app.document.text = "saved edit".into();
+    let _ = frame(&mut app, &context, vec![key(Key::S, Modifiers::COMMAND)]);
+    assert_eq!(std::fs::read_to_string(path).unwrap(), "saved edit");
+    assert!(!app.document.is_modified());
+
+    let _ = frame(&mut app, &context, vec![key(Key::O, Modifiers::COMMAND)]);
+    assert!(matches!(app.purpose, Some(Purpose::Open)));
+    let output = frame(&mut app, &context, vec![key(Key::Q, Modifiers::COMMAND)]);
+    assert!(app.allow_close);
+    assert!(
+        output.viewport_output[&egui::ViewportId::ROOT]
+            .commands
+            .iter()
+            .any(|command| matches!(command, egui::ViewportCommand::Close))
+    );
+}
+
+#[test]
+fn save_as_shortcut_does_not_trigger_regular_save() {
+    let (mut app, context) = app_with_text("unsaved");
+    let directory = super::files::TestDirectory::new();
+    let path = directory.0.join("should-not-be-written.rs");
+    app.document.path = Some(path.clone());
+    let _ = frame(
+        &mut app,
+        &context,
+        vec![key(Key::S, Modifiers::COMMAND | Modifiers::SHIFT)],
+    );
+    assert!(matches!(app.purpose, Some(Purpose::SaveAs)));
+    assert!(!path.exists());
+}
+
+#[test]
+fn help_about_and_information_windows_render_their_content() {
+    let (mut app, context) = app_with_text("");
+    app.perform(&context, Action::View(ViewAction::About));
+    let _ = frame(&mut app, &context, vec![key(Key::F1, Modifiers::NONE)]);
+    let _ = frame(&mut app, &context, vec![]);
+    let output = frame(&mut app, &context, vec![]);
+    let text = painted_text(&output);
+    assert!(text.contains("Версия 0.1"));
+    assert!(text.contains("Создаёт пустой документ."));
+
+    app.show_help = false;
+    app.show_about = false;
+    for topic in InfoTopic::ALL {
+        app.perform(&context, Action::View(ViewAction::Info(topic)));
+        let _ = frame(&mut app, &context, vec![]);
+        let output = frame(&mut app, &context, vec![]);
+        let text = painted_text(&output);
+        let (title, markdown) = topic.content();
+        assert!(text.contains(title), "Missing title: {title}");
+        if markdown.is_none() {
+            assert!(text.contains("Этот раздел будет реализован позже."));
+        } else {
+            assert!(!text.contains("Этот раздел будет реализован позже."));
+        }
+    }
+}
+
+#[test]
+fn new_shortcut_keeps_unsaved_text_and_displays_confirmation() {
+    let (mut app, context) = app_with_text("original");
+    app.document.text = "unsaved".into();
+    let _ = frame(&mut app, &context, vec![key(Key::N, Modifiers::COMMAND)]);
+    let _ = frame(&mut app, &context, vec![]);
+    let output = frame(&mut app, &context, vec![]);
+    assert_eq!(app.document.text, "unsaved");
+    assert!(matches!(app.pending, Some(Pending::New)));
+    let text = painted_text(&output);
+    assert!(text.contains("Сохранить изменения в «Новый документ»?"));
+    assert!(text.contains("Отмена"));
+}
+
+#[test]
+fn save_prompt_buttons_preserve_or_discard_the_document() {
+    let (mut app, context) = app_with_text("original");
+    app.document.text = "unsaved".into();
+    let _ = click_text(&mut app, &context, "Файл");
+    let _ = click_text(&mut app, &context, "Создать");
+    assert!(matches!(app.pending, Some(Pending::New)));
+    let _ = click_text(&mut app, &context, "Отмена");
+    assert_eq!(app.document.text, "unsaved");
+    assert!(app.pending.is_none());
+
+    let _ = frame(&mut app, &context, vec![key(Key::N, Modifiers::COMMAND)]);
+    let _ = click_text(&mut app, &context, "Нет");
+    assert!(app.document.text.is_empty());
+    assert!(!app.document.is_modified());
+    assert!(app.pending.is_none());
+}
+
+#[test]
+fn saving_from_confirmation_writes_before_creating_new_document() {
+    let directory = super::files::TestDirectory::new();
+    let path = directory.0.join("saved.rs");
+    let (mut app, context) = app_with_text("original");
+    app.document.path = Some(path.clone());
+    app.document.text = "unsaved".into();
+    let _ = frame(&mut app, &context, vec![key(Key::N, Modifiers::COMMAND)]);
+    let _ = click_text(&mut app, &context, "Да");
+    assert_eq!(std::fs::read_to_string(path).unwrap(), "unsaved");
+    assert!(app.document.text.is_empty());
+    assert!(app.pending.is_none());
+}
+
+#[test]
+fn selection_stays_visible_when_editor_loses_focus() {
+    let (mut app, context) = app_with_text("abc\nёж\nlast");
+    let _ = frame(&mut app, &context, vec![]);
+    app.set_selection(&context, 1, 9);
+    let _ = frame(&mut app, &context, vec![]);
+    context.memory_mut(|memory| memory.surrender_focus(App::editor_id()));
+    let output = frame(&mut app, &context, vec![]);
+    assert_eq!(app.selected_text(), "bc\nёж\nla");
+    let selection_color = context
+        .global_style()
+        .visuals
+        .selection
+        .bg_fill
+        .gamma_multiply(0.45);
+    let highlights = output
+        .shapes
+        .iter()
+        .filter(
+            |shape| matches!(&shape.shape, egui::Shape::Rect(rect) if rect.fill == selection_color),
+        )
+        .count();
+    assert_eq!(highlights, 3);
+}
+
+#[test]
+fn copy_and_cut_menu_items_use_the_preserved_selection() {
+    let (mut app, context) = app_with_text("ёжик 🦀");
+    app.clipboard = None;
+    app.set_selection(&context, 0, 4);
+    let _ = frame(&mut app, &context, vec![]);
+    let _ = click_text(&mut app, &context, "Правка");
+    let output = click_text(&mut app, &context, "Копировать");
+    assert!(output.platform_output.commands.iter().any(|command| {
+        matches!(command, egui::OutputCommand::CopyText(text) if text == "ёжик")
+    }));
+    assert_eq!(app.document.text, "ёжик 🦀");
+    let _ = click_text(&mut app, &context, "Правка");
+    let output = click_text(&mut app, &context, "Вырезать");
+    assert!(output.platform_output.commands.iter().any(|command| {
+        matches!(command, egui::OutputCommand::CopyText(text) if text == "ёжик")
+    }));
+    assert_eq!(app.document.text, " 🦀");
+}
