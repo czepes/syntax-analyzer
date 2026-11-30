@@ -10,7 +10,7 @@ fn main() -> eframe::Result {
         viewport: egui::ViewportBuilder::default()
             .with_title(gui::APP_TITLE)
             .with_inner_size([980.0, 720.0])
-            .with_min_inner_size([640.0, 420.0]),
+            .with_min_inner_size([680.0, 420.0]),
         ..Default::default()
     };
 
