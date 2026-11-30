@@ -84,13 +84,13 @@ impl<'a> Parser<'a> {
     }
 
     fn run(mut self) -> Vec<Message> {
-        self.input.skip_whitespace();
+        self.input.skip_separators();
         if self.input.peek().is_none() {
             self.report_eof(&START);
         }
         while self.input.peek().is_some() {
             self.declaration();
-            self.input.skip_whitespace();
+            self.input.skip_separators();
         }
         self.messages.push(Message::info(format!(
             "Синтаксический анализ завершён: объявлений без ошибок — {}; после нейтрализации — {}; ошибок — {}.",

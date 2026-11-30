@@ -39,7 +39,19 @@ impl<'a> Input<'a> {
         }
     }
 
-    pub(super) fn skip_whitespace(&mut self) {
+    pub(super) fn skip_separators(&mut self) {
+        loop {
+            self.skip_whitespace();
+            if !self.characters.clone().take(2).eq(['/', '/']) {
+                break;
+            }
+            while self.peek().is_some_and(|character| character != '\n') {
+                self.advance();
+            }
+        }
+    }
+
+    fn skip_whitespace(&mut self) {
         while self.peek().is_some_and(char::is_whitespace) {
             self.advance();
         }

@@ -119,7 +119,7 @@ fn typing_and_shortcuts_work_through_the_rendered_editor() {
 
 #[test]
 fn analysis_reports_real_errors_and_clicking_selects_the_invalid_fragment() {
-    let source = "const A:f32=1.@ё2;\nconst B:f64=3.;";
+    let source = "// заголовок 🦀\r\nconst A:f32=1.@ё2; // хвост\nconst B:f64=3.;";
     let (mut app, context) = app_with_text(source);
     let _ = frame(&mut app, &context, vec![key(Key::F5, Modifiers::NONE)]);
     assert_eq!(app.messages.len(), 2);
@@ -128,7 +128,8 @@ fn analysis_reports_real_errors_and_clicking_selects_the_invalid_fragment() {
     assert!(painted_text(&output).contains("@ё"));
     let diagnostic = app.messages[0].text.clone();
     let _ = click_text(&mut app, &context, &diagnostic);
-    assert_eq!(app.selection(), (14, 16));
+    let start = source[..source.find('@').unwrap()].chars().count();
+    assert_eq!(app.selection(), (start, start + 2));
     assert_eq!(app.selected_text(), "@ё");
     assert_eq!(app.document.text, source);
     assert!(!app.document.is_modified());
@@ -139,7 +140,11 @@ fn rerunning_analysis_replaces_old_errors_with_a_success_summary() {
     let (mut app, context) = app_with_text("const A:f32=1;");
     let _ = click_text(&mut app, &context, "Пуск");
     assert!(app.messages.len() > 1);
-    app.set_document(&context, "const A:f32=1.;\nconst B:f64=2e3;".into(), None);
+    app.set_document(
+        &context,
+        "// заголовок\nconst A:f32=1.; // между\nconst B:f64=2e3; // хвост".into(),
+        None,
+    );
     let _ = frame(&mut app, &context, vec![key(Key::F5, Modifiers::NONE)]);
     assert_eq!(app.messages.len(), 1);
     assert!(app.messages[0].kind == crate::analyzer::Kind::Info);

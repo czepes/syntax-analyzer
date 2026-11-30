@@ -65,6 +65,85 @@ fn accepts_multiple_declarations_and_boundary_whitespace() {
 }
 
 #[test]
+fn accepts_line_comments_at_declaration_boundaries() {
+    for (source, declarations) in [
+        ("// заголовок 🦀\nconst A:f32=1.;", 1),
+        ("const A:f32=1.;// хвост без LF", 1),
+        ("const A:f32=1.; // const B:f64=2.;", 1),
+        ("const A:f32=1.; // ; @ ??\nconst B:f64=2e3;", 2),
+        (
+            " \t// первый\r\n// второй\r\nconst A:f32=1.;\r\n// хвост\r\n",
+            1,
+        ),
+        (
+            "//\nconst A:f32=1.;\u{2003}// между\n\tconst B:f64=2.; //",
+            2,
+        ),
+    ] {
+        let messages = analyze(source);
+        assert_eq!(messages.len(), 1, "{source:?}");
+        assert!(messages[0].kind == Kind::Info);
+        assert_eq!(
+            messages[0].text,
+            format!(
+                "Синтаксический анализ завершён: объявлений без ошибок — {declarations}; после нейтрализации — 0; ошибок — 0."
+            )
+        );
+    }
+}
+
+#[test]
+fn comment_only_documents_still_require_a_declaration() {
+    for (source, position) in [
+        ("//", (1, 3, 0)),
+        ("//🦀ё", (1, 5, 0)),
+        ("//\r\n  //🦀\n", (3, 1, 0)),
+    ] {
+        let messages = errors(source);
+        assert_eq!(messages.len(), 1, "{source:?}");
+        assert_error(&messages[0], position, "конец ввода");
+        assert!(messages[0].text.contains("'c'"));
+    }
+}
+
+#[test]
+fn rejects_comment_markers_inside_declarations_and_non_line_comments() {
+    for source in [
+        "co// комментарий\nnst A:f32=1.;",
+        "const // комментарий\nA:f32=1.;",
+        "const A// комментарий\n:f32=1.;",
+        "const A:f// комментарий\n32=1.;",
+        "const A:f32=// комментарий\n1.;",
+        "const A:f32=1.// комментарий\n2;",
+        "const A:f32=1.0f3// комментарий\n2;",
+        "const A:f32=1.// комментарий до EOF",
+        "/",
+        "/ /\nconst A:f32=1.;",
+        "/* block */const A:f32=1.;",
+    ] {
+        assert!(!errors(source).is_empty(), "Accepted: {source:?}");
+    }
+}
+
+#[test]
+fn boundary_comments_preserve_positions_and_do_not_change_irons_recovery() {
+    for (source, position, fragment) in [
+        (
+            "//🦀\r\nconst A:f32=1.; // хвост\n// ещё\nconst B:f64=@@2.;",
+            (4, 13, 2),
+            "@@",
+        ),
+        ("// заголовок\nconst A:f32=1.", (2, 15, 0), "конец ввода"),
+        ("/const A:f32=1.;", (1, 1, 1), "\"/\""),
+        ("@//const A:f32=1.;", (1, 1, 3), "@//"),
+    ] {
+        let messages = errors(source);
+        assert_eq!(messages.len(), 1, "{source:?}");
+        assert_error(&messages[0], position, fragment);
+    }
+}
+
+#[test]
 fn rejects_extensions_not_in_the_grammar() {
     for source in [
         "const A:f32=1;",
@@ -85,7 +164,6 @@ fn rejects_extensions_not_in_the_grammar() {
         "const A:f32=NaN;",
         "const A:f32=inf;",
         "const A:f32=1.0; trailing",
-        "// comment\nconst A:f32=1.;",
     ] {
         assert!(!errors(source).is_empty(), "Accepted: {source}");
     }
