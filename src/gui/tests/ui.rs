@@ -8,14 +8,20 @@ use crate::gui::{
 };
 
 fn frame(app: &mut App, context: &egui::Context, events: Vec<Event>) -> egui::FullOutput {
+    frame_at_size(app, context, events, egui::vec2(980.0, 720.0))
+}
+
+fn frame_at_size(
+    app: &mut App,
+    context: &egui::Context,
+    events: Vec<Event>,
+    size: egui::Vec2,
+) -> egui::FullOutput {
     let mut output = context.run_ui(
         egui::RawInput {
             events,
             max_texture_side: Some(4096),
-            screen_rect: Some(egui::Rect::from_min_size(
-                egui::Pos2::ZERO,
-                egui::vec2(980.0, 720.0),
-            )),
+            screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, size)),
             ..Default::default()
         },
         |ui| app.show(ui),
@@ -69,7 +75,12 @@ fn click_text(app: &mut App, context: &egui::Context, label: &str) -> egui::Full
             }
             _ => None,
         })
-        .unwrap_or_else(|| panic!("No visible widget with label {label}"));
+        .unwrap_or_else(|| {
+            panic!(
+                "No visible widget with label {label}: {}",
+                painted_text(&output)
+            )
+        });
     let button_event = |pressed| Event::PointerButton {
         pos: position,
         button: egui::PointerButton::Primary,
@@ -82,6 +93,198 @@ fn click_text(app: &mut App, context: &egui::Context, label: &str) -> egui::Full
         vec![Event::PointerMoved(position), button_event(true)],
     );
     frame(app, context, vec![button_event(false)])
+}
+
+fn status_text_rects(output: &egui::FullOutput) -> Vec<(String, egui::Rect)> {
+    output
+        .shapes
+        .iter()
+        .filter_map(|shape| {
+            let egui::Shape::Text(text) = &shape.shape else {
+                return None;
+            };
+            let label = text.galley.text();
+            let is_status = [
+                "Строка:",
+                "Файл:",
+                "Сохранено:",
+                "Открыт файл:",
+                "Готово",
+                "Новый документ",
+                "Размер шрифта",
+                "редактор:",
+                "вывод:",
+            ]
+            .iter()
+            .any(|prefix| label.starts_with(prefix))
+                || label.ends_with(" pt")
+                || label.parse::<f32>().is_ok()
+                || label.starts_with('/');
+            is_status.then(|| {
+                (
+                    label.to_owned(),
+                    text.galley.rect.translate(text.pos.to_vec2()),
+                )
+            })
+        })
+        .collect()
+}
+
+fn assert_status_fits(output: &egui::FullOutput, size: egui::Vec2) {
+    let texts = status_text_rects(output);
+    for prefix in ["Строка:", "редактор:", "вывод:"] {
+        assert!(texts.iter().any(|(text, _)| text.starts_with(prefix)));
+    }
+    assert_eq!(
+        texts
+            .iter()
+            .filter(|(text, _)| text.ends_with(" pt"))
+            .count(),
+        2
+    );
+    let rect_for = |prefix: &str| {
+        texts
+            .iter()
+            .find(|(text, _)| text.starts_with(prefix))
+            .unwrap_or_else(|| panic!("Missing status label: {prefix}"))
+            .1
+    };
+    let position = rect_for("Строка:");
+    let path = rect_for("Файл:");
+    let fonts = rect_for("Размер шрифта");
+    let status = texts
+        .iter()
+        .find(|(text, _)| {
+            ["Готово", "Сохранено:", "Открыт файл:"]
+                .iter()
+                .any(|prefix| text.starts_with(prefix))
+        })
+        .expect("Missing action status")
+        .1;
+    assert!((position.center().y - status.center().y).abs() < 1.0);
+    assert!((path.center().y - fonts.center().y).abs() < 1.0);
+    assert!(position.bottom() < path.top());
+    assert!((position.left() - path.left()).abs() < 1.0);
+    assert!(position.left() < 10.0);
+    assert!(position.right() < status.left());
+    assert!(path.right() < fonts.left());
+    let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, size);
+    for (index, (text, rect)) in texts.iter().enumerate() {
+        assert!(
+            screen.contains_rect(*rect),
+            "Outside window: {text}: {rect:?}"
+        );
+        for (other, other_rect) in &texts[index + 1..] {
+            assert!(
+                !rect.intersect(*other_rect).is_positive(),
+                "Overlapping: {text} {rect:?} and {other} {other_rect:?}"
+            );
+        }
+    }
+}
+
+#[test]
+fn saved_and_opened_file_status_fits_without_overlapping_at_supported_sizes() {
+    let directory = super::files::TestDirectory::new();
+    let nested = directory.0.join("длинный-каталог-".repeat(8));
+    std::fs::create_dir(&nested).unwrap();
+    let path = nested.join("вещественные-константы.rs");
+    for size in [
+        egui::vec2(680.0, 420.0),
+        egui::vec2(909.0, 626.0),
+        egui::vec2(980.0, 720.0),
+        egui::vec2(1440.0, 900.0),
+    ] {
+        let (mut app, context) = app_with_text("const A:f32=1.;\nconst B:f64=2.;");
+        app.document.path = Some(path.clone());
+        app.set_selection(&context, 19, 19);
+        let _ = frame_at_size(
+            &mut app,
+            &context,
+            vec![key(Key::S, Modifiers::COMMAND)],
+            size,
+        );
+        assert!(app.status.starts_with("Сохранено:"));
+        for _ in 0..2 {
+            let output = frame_at_size(&mut app, &context, vec![], size);
+            assert!(painted_text(&output).contains("Сохранено:"));
+            assert!(
+                painted_text(&output).contains("Строка: 2, столбец: 4"),
+                "{}",
+                painted_text(&output)
+            );
+            assert_status_fits(&output, size);
+        }
+        app.load(&context, path.clone());
+        let output = frame_at_size(&mut app, &context, vec![], size);
+        assert!(painted_text(&output).contains("Открыт файл:"));
+        assert_status_fits(&output, size);
+    }
+}
+
+#[test]
+fn new_document_status_and_font_controls_fit_after_window_resize() {
+    let (mut app, context) = app_with_text("");
+    for width in [1440.0, 680.0, 980.0] {
+        let size = egui::vec2(width, 420.0);
+        let output = frame_at_size(&mut app, &context, vec![], size);
+        assert!(painted_text(&output).contains("Новый документ"));
+        assert!(painted_text(&output).contains("Готово"));
+        assert_status_fits(&output, size);
+    }
+}
+
+#[test]
+fn truncated_status_and_path_show_the_full_text_on_hover() {
+    for prefix in ["Сохранено:", "Файл:"] {
+        let (mut app, context) = app_with_text("");
+        let path = format!("/{}константы.rs", "очень-длинный-каталог/".repeat(20));
+        app.document.path = Some(path.clone().into());
+        app.status = format!("Сохранено: {path}");
+        context.global_style_mut(|style| {
+            style.interaction.tooltip_delay = 0.0;
+            style.interaction.show_tooltips_only_when_still = false;
+        });
+        let _ = frame(&mut app, &context, vec![]);
+        let output = frame(&mut app, &context, vec![]);
+        let text = output
+            .shapes
+            .iter()
+            .find_map(|shape| match &shape.shape {
+                egui::Shape::Text(text) if text.galley.text().starts_with(prefix) => Some(text),
+                _ => None,
+            })
+            .unwrap();
+        assert!(text.galley.elided);
+        let label = text.galley.text().to_owned();
+        let position = text.pos + text.galley.rect.center().to_vec2();
+        let _ = frame(&mut app, &context, vec![Event::PointerMoved(position)]);
+        let output = frame(&mut app, &context, vec![]);
+        assert!(
+            output.shapes.iter().any(|shape| {
+                matches!(&shape.shape, egui::Shape::Text(text)
+                if text.galley.text() == label && !text.galley.elided)
+            }),
+            "Full tooltip missing: {prefix}"
+        );
+    }
+}
+
+#[test]
+fn status_font_controls_edit_the_correct_font_and_keep_their_limits() {
+    let (mut app, context) = app_with_text("");
+    for (label, value, editor, output) in [
+        ("30", "99", 60.0, 15.0),
+        ("15", "99", 60.0, 40.0),
+        ("60", "0", 8.0, 40.0),
+        ("40", "0", 8.0, 8.0),
+    ] {
+        let _ = click_text(&mut app, &context, label);
+        let _ = frame(&mut app, &context, vec![Event::Text(value.into())]);
+        let _ = frame(&mut app, &context, vec![key(Key::Enter, Modifiers::NONE)]);
+        assert_eq!(app.editor_font, editor);
+        assert_eq!(app.output_font, output);
+    }
 }
 
 #[test]

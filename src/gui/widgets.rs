@@ -165,38 +165,45 @@ impl App {
     pub(super) fn status_bar(&mut self, ui: &mut egui::Ui) {
         egui::Panel::bottom("status").show(ui, |ui| {
             ui.horizontal(|ui| {
-                ui.label(format!(
-                    "Строка: {}, столбец: {}",
-                    self.cursor_pos.0, self.cursor_pos.1
-                ));
-                ui.separator();
-                ui.label(
-                    self.document
-                        .path
-                        .as_ref()
-                        .map(|path| path.display().to_string())
-                        .unwrap_or_else(|| "Новый документ".into()),
+                ui.add(
+                    Label::new(format!(
+                        "Строка: {}, столбец: {}",
+                        self.cursor_pos.0, self.cursor_pos.1
+                    ))
+                    .truncate(),
                 );
                 ui.separator();
-                ui.label(&self.status);
-                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                    ui.add(
-                        egui::DragValue::new(&mut self.output_font)
-                            .range(OUTPUT_FONT_MIN..=OUTPUT_FONT_MAX)
-                            .suffix(" pt"),
-                    );
-                    ui.label("вывод:");
-                    ui.separator();
-                    ui.add(
-                        egui::DragValue::new(&mut self.editor_font)
-                            .range(EDITOR_FONT_MIN..=EDITOR_FONT_MAX)
-                            .suffix(" pt"),
-                    );
-                    ui.label("редактор:");
-                    ui.label("Размер шрифта —");
-                });
+                status_label(ui, &self.status);
+            });
+            let path = self
+                .document
+                .path
+                .as_ref()
+                .map(|path| path.display().to_string())
+                .unwrap_or_else(|| "Новый документ".into());
+            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                self.font_controls(ui);
+                ui.separator();
+                status_label(ui, &format!("Файл: {path}"));
             });
         });
+    }
+
+    fn font_controls(&mut self, ui: &mut egui::Ui) {
+        ui.add(
+            egui::DragValue::new(&mut self.output_font)
+                .range(OUTPUT_FONT_MIN..=OUTPUT_FONT_MAX)
+                .suffix(" pt"),
+        );
+        ui.label("вывод:");
+        ui.separator();
+        ui.add(
+            egui::DragValue::new(&mut self.editor_font)
+                .range(EDITOR_FONT_MIN..=EDITOR_FONT_MAX)
+                .suffix(" pt"),
+        );
+        ui.label("редактор:");
+        ui.label("Размер шрифта —");
     }
 
     pub(super) fn output_panel(&self, ui: &mut egui::Ui) -> Option<(usize, usize, usize)> {
@@ -240,6 +247,16 @@ impl App {
             });
         jump
     }
+}
+
+fn status_label(ui: &mut egui::Ui, text: &str) {
+    ui.allocate_ui_with_layout(
+        egui::vec2(ui.available_width(), ui.spacing().interact_size.y),
+        Layout::left_to_right(Align::Center),
+        |ui| {
+            ui.add(Label::new(text).truncate()).on_hover_text(text);
+        },
+    );
 }
 
 fn menu_items(ui: &mut egui::Ui, actions: &mut Vec<Action>, items: &[(&str, &str, Action)]) {
