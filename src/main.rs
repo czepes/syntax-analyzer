@@ -2,7 +2,6 @@
 
 mod analyzer;
 mod gui;
-mod highlight;
 
 use eframe::egui;
 

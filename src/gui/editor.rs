@@ -1,3 +1,5 @@
+mod highlight;
+
 use eframe::egui::{
     self, FontId, Id, Label, RichText, TextEdit,
     text::{CCursor, CCursorRange},
@@ -99,7 +101,7 @@ impl App {
 
         let mut layouter = |ui: &egui::Ui, text: &dyn egui::TextBuffer, _wrap_width: f32| {
             ui.fonts_mut(|fonts| {
-                fonts.layout_job(crate::highlight::layout(
+                fonts.layout_job(highlight::layout(
                     text.as_str(),
                     FontId::monospace(font_size),
                     dark_mode,
