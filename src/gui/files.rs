@@ -30,6 +30,7 @@ impl App {
     ) {
         self.document.reset(text, path);
         self.messages.clear();
+        self.diagnostics.reset(&self.document.text, &[]);
         self.set_selection(ctx, 0, 0);
     }
 

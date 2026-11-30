@@ -81,9 +81,11 @@ impl App {
             Action::View(action) => self.perform_view_action(action),
             Action::Run => {
                 self.messages = analyzer::analyze(&self.document.text);
+                self.diagnostics.reset(&self.document.text, &self.messages);
                 self.status = "Анализ выполнен".into();
             }
         }
+        self.diagnostics.sync(&self.document.text);
     }
 
     fn perform_file_action(&mut self, ctx: &egui::Context, action: FileAction) {

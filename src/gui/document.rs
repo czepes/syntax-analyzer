@@ -101,6 +101,17 @@ pub(super) fn byte_index(text: &str, char_index: usize) -> usize {
         .unwrap_or(text.len())
 }
 
+pub(super) fn char_offset(text: &str, target_line: usize, target_column: usize) -> usize {
+    let mut index = 0;
+    for (line_index, line) in text.split('\n').enumerate() {
+        if line_index + 1 == target_line {
+            return index + target_column.saturating_sub(1).min(line.chars().count());
+        }
+        index += line.chars().count() + 1;
+    }
+    text.chars().count()
+}
+
 pub(super) fn line_col(text: &str, char_index: usize) -> (usize, usize) {
     let (mut line, mut column) = (1, 1);
     for character in text.chars().take(char_index) {
@@ -124,6 +135,15 @@ fn common_prefix_chars(left: &str, right: &str) -> usize {
 #[cfg(test)]
 mod tests {
     use super::{Document, byte_index, common_prefix_chars, line_col, selection_bounds};
+
+    #[test]
+    fn character_offset_clamps_columns_and_missing_lines() {
+        for (line, column, expected) in [(1, 1, 0), (2, 2, 3), (2, 99, 6), (99, 1, 6), (1, 0, 0)] {
+            assert_eq!(super::char_offset("λ\nёжик", line, column), expected);
+        }
+        assert_eq!(super::char_offset("", 1, 1), 0);
+        assert_eq!(super::char_offset("λ\n", 2, 1), 2);
+    }
 
     #[test]
     fn byte_index_uses_character_offsets_and_clamps_to_end() {

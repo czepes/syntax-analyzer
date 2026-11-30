@@ -250,7 +250,7 @@ impl App {
         ui.label("Размер шрифта —");
     }
 
-    pub(super) fn output_panel(&self, ui: &mut egui::Ui) -> Option<(usize, usize, usize)> {
+    pub(super) fn output_panel(&self, ui: &mut egui::Ui) -> Option<usize> {
         let mut jump = None;
         egui::Panel::bottom("output")
             .resizable(true)
@@ -262,7 +262,7 @@ impl App {
         jump
     }
 
-    fn output_area(&self, ui: &mut egui::Ui) -> Option<(usize, usize, usize)> {
+    fn output_area(&self, ui: &mut egui::Ui) -> Option<usize> {
         let mut jump = None;
         ui.label(RichText::new("Результаты работы").strong());
         egui::ScrollArea::both()
@@ -280,11 +280,7 @@ impl App {
                         ui.end_row();
                         for (index, message) in self.messages.iter().enumerate() {
                             if message_row(ui, index, message, self.output_font) {
-                                jump = Some((
-                                    message.line.unwrap_or(1),
-                                    message.col.unwrap_or(1),
-                                    message.len,
-                                ));
+                                jump = Some(index);
                             }
                         }
                     });

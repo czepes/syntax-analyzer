@@ -17,6 +17,34 @@ fn app_with_text(text: &str) -> (App, egui::Context) {
 }
 
 #[test]
+fn error_ranges_follow_edits_and_undo_without_reviving_removed_highlights() {
+    let (mut app, context) = app_with_text("const A:f32=1.@@2;\nconst B:f64=3.!!4;");
+    app.perform(&context, Action::Run);
+    app.set_selection(&context, 0, 0);
+    app.replace_selection(&context, "// ёж 🦀\n");
+    app.document.record_change();
+    app.focus_diagnostic(&context, 1);
+    assert_eq!(app.selected_text(), "!!");
+    app.replace_selection(&context, "");
+    app.document.record_change();
+    assert!(app.diagnostics.visible().next().is_none());
+    app.perform(&context, Action::Edit(EditAction::Undo));
+    app.focus_diagnostic(&context, 1);
+    assert!(app.selected_text().is_empty());
+    assert!(app.diagnostics.visible().next().is_none());
+    app.focus_diagnostic(&context, 0);
+    assert_eq!(app.selected_text(), "@@");
+    app.perform(&context, Action::Edit(EditAction::Redo));
+    app.focus_diagnostic(&context, 0);
+    assert_eq!(app.selected_text(), "@@");
+    app.perform(&context, Action::Edit(EditAction::Delete));
+    assert!(app.diagnostics.visible().next().is_none());
+    app.perform(&context, Action::Run);
+    assert_eq!(app.messages.len(), 1);
+    assert!(app.diagnostics.visible().next().is_none());
+}
+
+#[test]
 fn replacing_unicode_selection_updates_text_and_cursor() {
     let (mut app, context) = app_with_text("ёжик 🦀");
     app.set_selection(&context, 1, 4);
@@ -82,6 +110,7 @@ fn opening_document_resets_history_results_and_selection() {
     assert_eq!(app.document.text, "new");
     assert_eq!(app.document.name(), "example.rs");
     assert!(app.messages.is_empty());
+    assert!(app.diagnostics.visible().next().is_none());
     assert_eq!(app.selection(), (0, 0));
     assert!(!app.document.is_modified());
 }

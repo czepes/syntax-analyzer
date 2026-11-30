@@ -1,6 +1,7 @@
 //! GUI текстового редактора языкового процессора.
 
 mod actions;
+mod diagnostics;
 mod document;
 mod editor;
 mod files;
@@ -17,6 +18,7 @@ use eframe::egui::{self, ViewportCommand};
 use egui_file_dialog::FileDialog;
 
 use self::{
+    diagnostics::DiagnosticHighlights,
     document::Document,
     files::{Pending, Purpose},
 };
@@ -35,6 +37,7 @@ pub(crate) struct App {
     document: Document,
 
     messages: Vec<Message>,
+    diagnostics: DiagnosticHighlights,
     editor_font: f32,
     output_font: f32,
     cursor_pos: (usize, usize),
@@ -62,6 +65,7 @@ impl App {
         Self {
             document: Document::default(),
             messages: vec![],
+            diagnostics: DiagnosticHighlights::default(),
             editor_font: EDITOR_FONT_DEFAULT,
             output_font: OUTPUT_FONT_DEFAULT,
             cursor_pos: (1, 1),
@@ -125,8 +129,8 @@ impl App {
 
         let jump = self.output_panel(ui);
         egui::CentralPanel::default().show(ui, |ui| self.editor(ui));
-        if let Some((line, column, length)) = jump {
-            self.jump_to(&ctx, line, column, length);
+        if let Some(index) = jump {
+            self.focus_diagnostic(&ctx, index);
         }
 
         self.help_window(&ctx);

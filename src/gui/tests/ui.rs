@@ -548,6 +548,289 @@ fn typing_and_shortcuts_work_through_the_rendered_editor() {
     assert!(text.contains("Анализ выполнен"));
 }
 
+fn diagnostic_rects(output: &egui::FullOutput) -> Vec<egui::Rect> {
+    output
+        .shapes
+        .iter()
+        .flat_map(|shape| match &shape.shape {
+            egui::Shape::Vec(shapes) => shapes.as_slice(),
+            shape => std::slice::from_ref(shape),
+        })
+        .filter_map(|shape| match shape {
+            egui::Shape::Rect(rect)
+                if rect.fill == egui::Color32::from_rgba_premultiplied(70, 12, 12, 80) =>
+            {
+                Some(rect.rect)
+            }
+            _ => None,
+        })
+        .collect()
+}
+
+#[test]
+fn analysis_highlights_all_errors_and_clicking_focuses_only_the_chosen_fragment() {
+    let source = "// ёж 🦀\r\nconst A:f32=1.@ё2;\nconst B:f64=3.!!4;";
+    let (mut app, context) = app_with_text(source);
+    let _ = frame(&mut app, &context, vec![key(Key::F5, Modifiers::NONE)]);
+    let output = frame(&mut app, &context, vec![]);
+    let all = diagnostic_rects(&output);
+    assert_eq!(all.len(), 2);
+    assert!(all[0].width() > 1.0 && all[0].height() > 1.0);
+    assert!(all[1].top() > all[0].top());
+
+    for (index, fragment) in [(1, "!!"), (0, "@ё")] {
+        let message = app.messages[index].text.clone();
+        let _ = click_text(&mut app, &context, &message);
+        let output = frame(&mut app, &context, vec![]);
+        assert_eq!(diagnostic_rects(&output), [all[index]]);
+        assert_eq!(app.selected_text(), fragment);
+        let ordinary_selection = context.global_style().visuals.selection.bg_fill;
+        assert!(
+            output.shapes.iter().all(|shape| match &shape.shape {
+                egui::Shape::Text(text) if text.galley.job.text == source =>
+                    text.galley.rows.iter().all(|row| {
+                        row.visuals
+                            .mesh
+                            .vertices
+                            .iter()
+                            .all(|vertex| vertex.color != ordinary_selection)
+                    }),
+                _ => true,
+            }),
+            "Diagnostic selection must be red, not blue"
+        );
+    }
+    context.memory_mut(|memory| memory.surrender_focus(App::editor_id()));
+    let inactive = frame(&mut app, &context, vec![]);
+    assert_eq!(diagnostic_rects(&inactive), [all[0]]);
+    let inactive_blue = context
+        .global_style()
+        .visuals
+        .selection
+        .bg_fill
+        .gamma_multiply(0.45);
+    assert!(!inactive.shapes.iter().any(|shape| {
+        matches!(&shape.shape, egui::Shape::Rect(rect) if rect.fill == inactive_blue)
+    }));
+    let _ = frame(&mut app, &context, vec![key(Key::F5, Modifiers::NONE)]);
+    assert_eq!(diagnostic_rects(&frame(&mut app, &context, vec![])), all);
+}
+
+#[test]
+fn typing_removes_only_the_edited_highlight_and_stale_rows_do_not_restore_it() {
+    let (mut app, context) = app_with_text("const A:f32=1.@@2;\nconst B:f64=3.!!4;");
+    let _ = frame(&mut app, &context, vec![key(Key::F5, Modifiers::NONE)]);
+    let first = app.messages[0].text.clone();
+    let second = app.messages[1].text.clone();
+    let before = frame(&mut app, &context, vec![]);
+    let rects = diagnostic_rects(&before);
+    assert_eq!(rects.len(), 2);
+    app.set_selection(&context, 14, 16);
+    let output = frame(
+        &mut app,
+        &context,
+        vec![key(Key::Backspace, Modifiers::NONE)],
+    );
+    assert_eq!(diagnostic_rects(&output), [rects[1]]);
+    let _ = click_text(&mut app, &context, &second);
+    assert_eq!(app.selected_text(), "!!");
+    let _ = click_text(&mut app, &context, &first);
+    assert!(app.selected_text().is_empty());
+    assert!(diagnostic_rects(&frame(&mut app, &context, vec![])).is_empty());
+}
+
+#[test]
+fn eof_error_has_a_visible_marker_that_disappears_when_typing() {
+    for source in ["", "const A:f32=1."] {
+        let (mut app, context) = app_with_text(source);
+        let _ = frame(&mut app, &context, vec![key(Key::F5, Modifiers::NONE)]);
+        let output = frame(&mut app, &context, vec![]);
+        let rects = diagnostic_rects(&output);
+        assert_eq!(rects.len(), 1);
+        assert!(rects[0].width() >= 1.0 && rects[0].height() > 1.0);
+        let message = app.messages[0].text.clone();
+        let _ = click_text(&mut app, &context, &message);
+        assert_eq!(
+            app.selection(),
+            (source.chars().count(), source.chars().count())
+        );
+        let output = frame(&mut app, &context, vec![Event::Text(";".into())]);
+        assert!(diagnostic_rects(&output).is_empty());
+    }
+}
+
+#[test]
+fn multiline_highlights_follow_glyphs_and_stay_behind_readable_text_in_both_themes() {
+    let source = "// ёж\nconst A:f32=1.@@\n\t!!2;";
+    for visuals in [egui::Visuals::dark(), egui::Visuals::light()] {
+        let (mut app, context) = app_with_text(source);
+        context.set_visuals(visuals);
+        let _ = frame(&mut app, &context, vec![key(Key::F5, Modifiers::NONE)]);
+        let output = frame(&mut app, &context, vec![]);
+        let rects = diagnostic_rects(&output);
+        assert_eq!(rects.len(), 2);
+        let (text_index, text) = output
+            .shapes
+            .iter()
+            .enumerate()
+            .find_map(|(index, shape)| match &shape.shape {
+                egui::Shape::Text(text) if text.galley.job.text == source => Some((index, text)),
+                _ => None,
+            })
+            .expect("Missing editor text");
+        let start = source[..source.find('@').unwrap()].chars().count();
+        let first = text.galley.pos_from_cursor(egui::text::CCursor::new(start));
+        let last = text
+            .galley
+            .pos_from_cursor(egui::text::CCursor::new(start + 6));
+        assert_eq!(rects[0].min, first.min + text.pos.to_vec2());
+        assert_eq!(rects[1].right(), last.min.x + text.pos.x);
+        assert_eq!(rects[1].bottom(), last.max.y + text.pos.y);
+        let background = output
+            .shapes
+            .iter()
+            .position(|shape| {
+                matches!(&shape.shape, egui::Shape::Vec(shapes) if shapes.iter().any(|shape| {
+                    matches!(shape, egui::Shape::Rect(rect) if rect.rect == rects[0])
+                }))
+            })
+            .expect("Missing highlight background");
+        assert!(
+            background < text_index,
+            "Highlights must not obscure glyphs"
+        );
+        let clipped = &output.shapes[background];
+        assert!(
+            rects
+                .iter()
+                .all(|rect| clipped.clip_rect.contains_rect(*rect))
+        );
+        let primitives = context.tessellate(output.shapes.clone(), output.pixels_per_point);
+        assert!(
+            primitives
+                .iter()
+                .any(|primitive| match &primitive.primitive {
+                    egui::epaint::Primitive::Mesh(mesh) => mesh.vertices.iter().any(|vertex| {
+                        vertex.color == egui::Color32::from_rgba_premultiplied(70, 12, 12, 80)
+                    }),
+                    _ => false,
+                })
+        );
+    }
+}
+
+#[test]
+fn clicking_an_offscreen_error_scrolls_its_highlight_into_the_editor_viewport() {
+    let source = format!("{}const A:f32=1.@@2;", "const B:f64=2.;\n".repeat(30));
+    let (mut app, context) = app_with_text(&source);
+    let size = egui::vec2(680.0, 420.0);
+    let _ = frame_at_size(
+        &mut app,
+        &context,
+        vec![key(Key::F5, Modifiers::NONE)],
+        size,
+    );
+    let output = frame_at_size(&mut app, &context, vec![], size);
+    let rects = diagnostic_rects(&output);
+    assert_eq!(rects.len(), 1);
+    assert!(rects[0].top() > size.y);
+    let message = app.messages[0].text.clone();
+    let _ = click_text_at_size(&mut app, &context, &message, size);
+    assert_eq!(app.selected_text(), "@@");
+    let _ = frame_at_size(&mut app, &context, vec![], size);
+    let _ = frame_at_size(&mut app, &context, vec![], size);
+    let output = frame_at_size(&mut app, &context, vec![], size);
+    let rects = diagnostic_rects(&output);
+    assert_eq!(rects.len(), 1);
+    let shape = output
+        .shapes
+        .iter()
+        .find(|shape| {
+            matches!(&shape.shape, egui::Shape::Vec(shapes) if shapes.iter().any(|shape| {
+                matches!(shape, egui::Shape::Rect(rect) if rect.rect == rects[0])
+            }))
+        })
+        .expect("Missing highlight");
+    assert!(
+        shape.clip_rect.contains_rect(rects[0]),
+        "Offscreen error: {:?} clipped by {:?}",
+        rects[0],
+        shape.clip_rect
+    );
+    assert_eq!(app.selected_text(), "@@");
+}
+
+#[test]
+fn highlight_edges_cover_only_invalid_characters_and_visualize_newlines() {
+    for (source, expected) in [
+        ("!!const A:f32=1.;", vec![(0, 2, false)]),
+        ("const A:f32=1.@@", vec![(14, 16, false), (16, 16, true)]),
+        (
+            "const A:f32=1.@@\nλ2;",
+            vec![(14, 16, true), (17, 18, false)],
+        ),
+        ("const A:f32=1.\n2;", vec![(14, 14, true)]),
+        ("const A:f32=1.\r2;", vec![(14, 15, false)]),
+        ("const A:f32=1.\u{200b}2;", vec![(14, 15, false)]),
+        ("const A:f32=1.@@\n2;", vec![(14, 16, true)]),
+        (
+            "const A:f32=1.@@\n\nλ2;",
+            vec![(14, 16, true), (17, 17, true), (18, 19, false)],
+        ),
+    ] {
+        let (mut app, context) = app_with_text(source);
+        let _ = frame(&mut app, &context, vec![key(Key::F5, Modifiers::NONE)]);
+        let output = frame(&mut app, &context, vec![]);
+        let rects = diagnostic_rects(&output);
+        assert_eq!(rects.len(), expected.len(), "{source:?}");
+        let text = output
+            .shapes
+            .iter()
+            .find_map(|shape| match &shape.shape {
+                egui::Shape::Text(text) if text.galley.job.text == source => Some(text),
+                _ => None,
+            })
+            .expect("Missing editor text");
+        for (actual, (start, end, extra_width)) in rects.iter().zip(expected) {
+            let left = text.galley.pos_from_cursor(egui::text::CCursor::new(start));
+            let right = text.galley.pos_from_cursor(egui::text::CCursor::new(end));
+            let width = if extra_width {
+                app.editor_font * 0.4
+            } else {
+                0.0
+            };
+            let expected = egui::Rect::from_min_max(
+                left.min,
+                egui::pos2((right.min.x + width).max(left.min.x + 1.0), left.max.y),
+            )
+            .translate(text.pos.to_vec2());
+            assert_eq!(*actual, expected, "{source:?}");
+        }
+    }
+}
+
+#[test]
+fn inactive_caret_does_not_become_a_selection_marker() {
+    let (mut app, context) = app_with_text("ordinary text");
+    let _ = frame(&mut app, &context, vec![]);
+    app.set_selection(&context, 3, 3);
+    let _ = frame(&mut app, &context, vec![]);
+    context.memory_mut(|memory| memory.surrender_focus(App::editor_id()));
+    let output = frame(&mut app, &context, vec![]);
+    let color = context
+        .global_style()
+        .visuals
+        .selection
+        .bg_fill
+        .gamma_multiply(0.45);
+    assert!(
+        !output
+            .shapes
+            .iter()
+            .any(|shape| { matches!(&shape.shape, egui::Shape::Rect(rect) if rect.fill == color) })
+    );
+}
+
 #[test]
 fn analysis_reports_real_errors_and_clicking_selects_the_invalid_fragment() {
     let source = "// заголовок 🦀\r\nconst A:f32=1.@ё2; // хвост\nconst B:f64=3.;";
