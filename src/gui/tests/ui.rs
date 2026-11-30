@@ -186,14 +186,48 @@ fn assert_status_fits(output: &egui::FullOutput, size: egui::Vec2, single_row: b
         "Position {position:?}, status {status:?}, size {size:?}"
     );
     assert!((path.center().y - fonts.center().y).abs() < 1.0);
+    let separators: Vec<_> = output
+        .shapes
+        .iter()
+        .filter_map(|shape| match &shape.shape {
+            egui::Shape::LineSegment { points, stroke }
+                if stroke.width > 0.0 && stroke.color != egui::Color32::TRANSPARENT =>
+            {
+                Some((points, shape.clip_rect))
+            }
+            _ => None,
+        })
+        .collect();
     if single_row {
         assert!((position.center().y - path.center().y).abs() < 1.0);
         assert!(position.right() < path.left());
         assert!(path.right() < status.left());
         assert!(status.right() < fonts.left());
+        assert!(
+            separators.iter().any(|(points, clip)| {
+                points[0].x == points[1].x
+                    && points[0].x > path.right()
+                    && points[0].x < status.left()
+                    && points[0].y <= path.top()
+                    && points[1].y >= path.bottom()
+                    && points.iter().all(|point| clip.contains(*point))
+            }),
+            "Missing vertical separator between document and status at {size:?}"
+        );
     } else {
         assert!(position.bottom() < path.top());
         assert!((position.left() - path.left()).abs() < 1.0);
+        assert!(
+            separators.iter().any(|(points, clip)| {
+                points[0].y == points[1].y
+                    && points[0].y > position.bottom()
+                    && points[0].y < path.top()
+                    && points[0].x <= position.left()
+                    && points[1].x >= fonts.right()
+                    && points.iter().all(|point| clip.contains(*point))
+            }),
+            "Missing horizontal separator between status rows at {size:?}"
+        );
     }
     assert!(position.left() < 10.0);
     assert!(position.right() < status.left());
@@ -278,6 +312,45 @@ fn status_switches_rows_at_the_available_width_boundary() {
         let size = egui::vec2(available + margins.x, 420.0);
         let output = frame_at_size(&mut app, &context, vec![], size);
         assert_status_fits(&output, size, single_row);
+    }
+}
+
+#[test]
+fn two_row_status_panel_reserves_space_for_the_separator_and_both_row_gaps() {
+    let (mut app, context) = app_with_text("");
+    let size = egui::vec2(680.0, 420.0);
+    for padding in [2.0, 10.0] {
+        context.global_style_mut(|style| style.spacing.button_padding.y = padding);
+        let mut minimum_height = 0.0;
+        let mut output = context.run_ui(
+            egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, size)),
+                ..Default::default()
+            },
+            |ui| {
+                let row = ui.spacing().interact_size.y.max(
+                    ui.text_style_height(&egui::TextStyle::Button)
+                        + 2.0 * ui.spacing().button_padding.y,
+                );
+                let margins = egui::Frame::side_top_panel(ui.style()).total_margin().sum();
+                minimum_height = 2.0 * row + margins.y;
+                minimum_height += ui.spacing().item_spacing.y * 2.0 + 1.0;
+                app.status_bar(ui);
+            },
+        );
+        output.textures_delta.clear();
+        let panel_height = output
+            .shapes
+            .iter()
+            .find_map(|shape| match &shape.shape {
+                egui::Shape::Rect(rect) if rect.rect.width() == size.x => Some(rect.rect.height()),
+                _ => None,
+            })
+            .expect("Missing status panel background");
+        assert!(
+            (panel_height - minimum_height).abs() <= 1.0,
+            "Expected two rows and separator spacing: {minimum_height}, got {panel_height}"
+        );
     }
 }
 

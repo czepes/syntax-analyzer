@@ -177,7 +177,7 @@ impl App {
         let height = if single_row {
             row_height
         } else {
-            2.0 * row_height + ui.spacing().item_spacing.y
+            2.0 * row_height + 2.0 * ui.spacing().item_spacing.y + 1.0
         };
         egui::Panel::bottom("status")
             .frame(frame)
@@ -199,6 +199,7 @@ impl App {
                         ui.separator();
                         status_label(ui, &self.status, false);
                     });
+                    ui.add(egui::Separator::default().horizontal().spacing(1.0));
                 }
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                     self.font_controls(ui);
@@ -211,17 +212,17 @@ impl App {
                                 ui.add(Label::new(&position).truncate());
                                 ui.separator();
                                 ui.columns(2, |columns| {
-                                    for (column, (text, truncate_start)) in columns
-                                        .iter_mut()
-                                        .zip([(&document_path, true), (&self.status, false)])
-                                    {
-                                        column.with_layout(
-                                            Layout::left_to_right(Align::Center),
-                                            |ui| {
-                                                status_label(ui, text, truncate_start);
-                                            },
-                                        );
-                                    }
+                                    columns[0]
+                                        .with_layout(Layout::left_to_right(Align::Center), |ui| {
+                                            status_label(ui, &document_path, true)
+                                        });
+                                    columns[1].with_layout(
+                                        Layout::left_to_right(Align::Center),
+                                        |ui| {
+                                            ui.separator();
+                                            status_label(ui, &self.status, false);
+                                        },
+                                    );
                                 });
                             },
                         );
