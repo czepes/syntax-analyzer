@@ -924,11 +924,9 @@ fn help_about_and_information_windows_render_their_content() {
         let text = painted_text(&output);
         let (title, markdown) = topic.content();
         assert!(text.contains(title), "Missing title: {title}");
-        if markdown.is_none() {
-            assert!(text.contains("Этот раздел будет реализован позже."));
-        } else {
-            assert!(!text.contains("Этот раздел будет реализован позже."));
-        }
+        let heading = markdown.lines().next().unwrap().trim_start_matches("# ");
+        assert!(text.contains(heading), "Missing content: {heading}");
+        assert!(!text.contains("Этот раздел будет реализован позже."));
     }
 }
 
@@ -954,6 +952,68 @@ fn decoded_image(
 }
 
 #[test]
+fn text_menu_opens_examples_bibliography_and_source_code() {
+    for (topic, expected) in [
+        (
+            InfoTopic::Example,
+            include_str!("../../../assets/text/Example.md"),
+        ),
+        (
+            InfoTopic::Bibliography,
+            include_str!("../../../assets/text/Bibliography.md"),
+        ),
+        (
+            InfoTopic::SourceCode,
+            include_str!("../../../assets/text/SourceCode.md"),
+        ),
+    ] {
+        let (mut app, context) = app_with_text("");
+        let title = topic.content().0;
+        let _ = click_text(&mut app, &context, "Текст");
+        let _ = click_text(&mut app, &context, title);
+        assert!(app.info_window == Some(topic));
+        assert_eq!(topic.content().1, expected);
+        let _ = frame(&mut app, &context, vec![]);
+        let output = frame(&mut app, &context, vec![]);
+        let text = painted_text(&output);
+        let heading = expected.lines().next().unwrap().trim_start_matches("# ");
+        assert!(text.contains(heading), "Missing content: {heading}");
+        assert!(!text.contains("Этот раздел будет реализован позже."));
+    }
+}
+
+#[test]
+fn example_images_are_embedded_decoded_and_painted() {
+    let (mut app, context) = app_with_text("");
+    app.perform(&context, Action::View(ViewAction::Info(InfoTopic::Example)));
+    let _ = frame(&mut app, &context, vec![]);
+    let markdown = InfoTopic::Example.content().1;
+    let mut textures = Vec::new();
+    for index in 1..=10 {
+        let uri = format!("bytes://example-{index}.png");
+        assert!(markdown.contains(&format!("]({uri})")));
+        let image = decoded_image(&mut app, &context, &uri);
+        assert!(image.width() > 0 && image.height() > 0);
+        let texture = context
+            .try_load_texture(
+                &uri,
+                egui::TextureOptions::default(),
+                egui::load::SizeHint::default(),
+            )
+            .unwrap();
+        let egui::load::TexturePoll::Ready { texture } = texture else {
+            panic!("Texture is not ready: {uri}");
+        };
+        textures.push(texture.id);
+    }
+    let _ = frame(&mut app, &context, vec![]);
+    let output = frame(&mut app, &context, vec![]);
+    assert!(context.tessellate(output.shapes, output.pixels_per_point).iter().any(|primitive| {
+        matches!(&primitive.primitive, egui::epaint::Primitive::Mesh(mesh) if textures.contains(&mesh.texture_id))
+    }), "No example screenshot was painted");
+}
+
+#[test]
 fn analysis_images_are_embedded_decoded_and_painted() {
     let (mut app, context) = app_with_text("");
     app.perform(
@@ -961,7 +1021,7 @@ fn analysis_images_are_embedded_decoded_and_painted() {
         Action::View(ViewAction::Info(InfoTopic::Analysis)),
     );
     let _ = frame(&mut app, &context, vec![]);
-    let markdown = InfoTopic::Analysis.content().1.unwrap();
+    let markdown = InfoTopic::Analysis.content().1;
     let mut textures = Vec::new();
     for name in ["grammar-fsm", "grammar-fsm-const", "grammar-fsm-type"] {
         let uri = format!("bytes://{name}.png");

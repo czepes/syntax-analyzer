@@ -16,6 +16,46 @@ pub(super) fn install_images(ctx: &egui::Context) {
             "bytes://grammar-fsm-type.png",
             include_bytes!("../../pics/grammar/grammar-fsm-type.drawio.png").as_slice(),
         ),
+        (
+            "bytes://example-1.png",
+            include_bytes!("../../pics/example/example-1.png").as_slice(),
+        ),
+        (
+            "bytes://example-2.png",
+            include_bytes!("../../pics/example/example-2.png").as_slice(),
+        ),
+        (
+            "bytes://example-3.png",
+            include_bytes!("../../pics/example/example-3.png").as_slice(),
+        ),
+        (
+            "bytes://example-4.png",
+            include_bytes!("../../pics/example/example-4.png").as_slice(),
+        ),
+        (
+            "bytes://example-5.png",
+            include_bytes!("../../pics/example/example-5.png").as_slice(),
+        ),
+        (
+            "bytes://example-6.png",
+            include_bytes!("../../pics/example/example-6.png").as_slice(),
+        ),
+        (
+            "bytes://example-7.png",
+            include_bytes!("../../pics/example/example-7.png").as_slice(),
+        ),
+        (
+            "bytes://example-8.png",
+            include_bytes!("../../pics/example/example-8.png").as_slice(),
+        ),
+        (
+            "bytes://example-9.png",
+            include_bytes!("../../pics/example/example-9.png").as_slice(),
+        ),
+        (
+            "bytes://example-10.png",
+            include_bytes!("../../pics/example/example-10.png").as_slice(),
+        ),
     ] {
         ctx.include_bytes(uri, bytes);
     }
@@ -54,7 +94,7 @@ const HELP: &[(&str, &str)] = &[
     ("Правка › Выделить все (Ctrl+A)", "Выделяет весь текст."),
     (
         "Текст",
-        "Открывает окна с информацией (постановка задачи, грамматика и т. д.). Содержимое будет добавлено позже.",
+        "Открывает постановку задачи, грамматику, классификацию грамматики, метод анализа, тестовые примеры, список литературы и ссылку на исходный код программы.",
     ),
     (
         "Пуск (F5)",
@@ -94,27 +134,33 @@ impl InfoTopic {
         Self::SourceCode,
     ];
 
-    pub(super) fn content(self) -> (&'static str, Option<&'static str>) {
+    pub(super) fn content(self) -> (&'static str, &'static str) {
         match self {
             Self::Task => (
                 "Постановка задачи",
-                Some(include_str!("../../assets/text/Task.md")),
+                include_str!("../../assets/text/Task.md"),
             ),
-            Self::Grammar => (
-                "Грамматика",
-                Some(include_str!("../../assets/text/Grammar.md")),
-            ),
+            Self::Grammar => ("Грамматика", include_str!("../../assets/text/Grammar.md")),
             Self::Classification => (
                 "Классификация грамматики",
-                Some(include_str!("../../assets/text/Classification.md")),
+                include_str!("../../assets/text/Classification.md"),
             ),
             Self::Analysis => (
                 "Метод анализа",
-                Some(include_str!("../../assets/text/Analysis.md")),
+                include_str!("../../assets/text/Analysis.md"),
             ),
-            Self::Example => ("Тестовый пример", None),
-            Self::Bibliography => ("Список литературы", None),
-            Self::SourceCode => ("Исходный код программы", None),
+            Self::Example => (
+                "Тестовый пример",
+                include_str!("../../assets/text/Example.md"),
+            ),
+            Self::Bibliography => (
+                "Список литературы",
+                include_str!("../../assets/text/Bibliography.md"),
+            ),
+            Self::SourceCode => (
+                "Исходный код программы",
+                include_str!("../../assets/text/SourceCode.md"),
+            ),
         }
     }
 }
@@ -165,17 +211,9 @@ impl App {
             .open(&mut open)
             .default_size([560.0, 460.0])
             .show(ctx, |ui| {
-                if let Some(markdown) = markdown {
-                    egui::ScrollArea::vertical().show(ui, |ui| {
-                        egui_commonmark::CommonMarkViewer::new().show(
-                            ui,
-                            &mut self.md_cache,
-                            markdown,
-                        );
-                    });
-                } else {
-                    ui.label("Этот раздел будет реализован позже.");
-                }
+                egui::ScrollArea::vertical().show(ui, |ui| {
+                    egui_commonmark::CommonMarkViewer::new().show(ui, &mut self.md_cache, markdown);
+                });
             });
         if !open {
             self.info_window = None;
