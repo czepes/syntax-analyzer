@@ -103,14 +103,48 @@ fn typing_and_shortcuts_work_through_the_rendered_editor() {
 
     let _ = frame(&mut app, &context, vec![key(Key::F5, Modifiers::NONE)]);
     assert_eq!(app.status, "Анализ выполнен");
-    assert_eq!(app.messages.len(), 2);
+    assert!(
+        app.messages
+            .iter()
+            .any(|message| message.kind == crate::analyzer::Kind::Error)
+    );
     assert_eq!(app.last_title, format!("{APP_TITLE} — Новый документ *"));
 
     let output = frame(&mut app, &context, vec![]);
     let text = painted_text(&output);
     assert!(text.contains("Результаты работы"));
-    assert!(text.contains("[демо] Пример сообщения об ошибке"));
+    assert!(text.contains("Пропущен недопустимый фрагмент"));
     assert!(text.contains("Анализ выполнен"));
+}
+
+#[test]
+fn analysis_reports_real_errors_and_clicking_selects_the_invalid_fragment() {
+    let source = "const A:f32=1.@ё2;\nconst B:f64=3.;";
+    let (mut app, context) = app_with_text(source);
+    let _ = frame(&mut app, &context, vec![key(Key::F5, Modifiers::NONE)]);
+    assert_eq!(app.messages.len(), 2);
+    assert_eq!(app.messages[0].len, 2);
+    let output = frame(&mut app, &context, vec![]);
+    assert!(painted_text(&output).contains("@ё"));
+    let diagnostic = app.messages[0].text.clone();
+    let _ = click_text(&mut app, &context, &diagnostic);
+    assert_eq!(app.selection(), (14, 16));
+    assert_eq!(app.selected_text(), "@ё");
+    assert_eq!(app.document.text, source);
+    assert!(!app.document.is_modified());
+}
+
+#[test]
+fn rerunning_analysis_replaces_old_errors_with_a_success_summary() {
+    let (mut app, context) = app_with_text("const A:f32=1;");
+    let _ = click_text(&mut app, &context, "Пуск");
+    assert!(app.messages.len() > 1);
+    app.set_document(&context, "const A:f32=1.;\nconst B:f64=2e3;".into(), None);
+    let _ = frame(&mut app, &context, vec![key(Key::F5, Modifiers::NONE)]);
+    assert_eq!(app.messages.len(), 1);
+    assert!(app.messages[0].kind == crate::analyzer::Kind::Info);
+    let output = frame(&mut app, &context, vec![]);
+    assert!(painted_text(&output).contains("без ошибок — 2"));
 }
 
 #[test]
