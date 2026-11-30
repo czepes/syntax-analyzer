@@ -11,6 +11,7 @@ fn frame(app: &mut App, context: &egui::Context, events: Vec<Event>) -> egui::Fu
     let mut output = context.run_ui(
         egui::RawInput {
             events,
+            max_texture_side: Some(4096),
             screen_rect: Some(egui::Rect::from_min_size(
                 egui::Pos2::ZERO,
                 egui::vec2(980.0, 720.0),
@@ -86,7 +87,6 @@ fn click_text(app: &mut App, context: &egui::Context, label: &str) -> egui::Full
 #[test]
 fn typing_and_shortcuts_work_through_the_rendered_editor() {
     let (mut app, context) = app_with_text("const X: f32 = 1.0;");
-    super::super::install_fonts(&context);
     let _ = frame(&mut app, &context, vec![]);
     let _ = frame(&mut app, &context, vec![Event::Text("// ёж\n".into())]);
     assert_eq!(app.document.text, "// ёж\nconst X: f32 = 1.0;");
@@ -177,6 +177,89 @@ fn help_about_and_information_windows_render_their_content() {
             assert!(!text.contains("Этот раздел будет реализован позже."));
         }
     }
+}
+
+fn decoded_image(
+    app: &mut App,
+    context: &egui::Context,
+    uri: &str,
+) -> std::sync::Arc<egui::ColorImage> {
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+    loop {
+        match context.try_load_image(uri, egui::load::SizeHint::default()) {
+            Ok(egui::load::ImagePoll::Ready { image }) => return image,
+            Ok(egui::load::ImagePoll::Pending { .. }) => {
+                assert!(
+                    std::time::Instant::now() < deadline,
+                    "Image decoding timed out: {uri}"
+                );
+                let _ = frame(app, context, vec![]);
+            }
+            Err(error) => panic!("Image did not decode: {uri}: {error}"),
+        }
+    }
+}
+
+#[test]
+fn analysis_images_are_embedded_decoded_and_painted() {
+    let (mut app, context) = app_with_text("");
+    app.perform(
+        &context,
+        Action::View(ViewAction::Info(InfoTopic::Analysis)),
+    );
+    let _ = frame(&mut app, &context, vec![]);
+    let markdown = InfoTopic::Analysis.content().1.unwrap();
+    let mut textures = Vec::new();
+    for name in ["grammar-fsm", "grammar-fsm-const", "grammar-fsm-type"] {
+        let uri = format!("bytes://{name}.png");
+        assert!(
+            markdown.contains(&format!("]({uri})")),
+            "Missing image: {uri}"
+        );
+        let image = decoded_image(&mut app, &context, &uri);
+        assert!(image.width() > 0 && image.height() > 0);
+        let texture = context
+            .try_load_texture(
+                &uri,
+                egui::TextureOptions::default(),
+                egui::load::SizeHint::default(),
+            )
+            .unwrap();
+        let egui::load::TexturePoll::Ready { texture } = texture else {
+            panic!("Texture is not ready: {uri}");
+        };
+        textures.push(texture.id);
+    }
+    let _ = frame(&mut app, &context, vec![]);
+    let output = frame(&mut app, &context, vec![]);
+    let pointer = output
+        .shapes
+        .iter()
+        .find_map(|shape| match &shape.shape {
+            egui::Shape::Text(text) if text.galley.text() == "Метод анализа" => {
+                Some(text.pos + egui::vec2(100.0, 100.0))
+            }
+            _ => None,
+        })
+        .expect("Information window title is missing");
+    let _ = frame(
+        &mut app,
+        &context,
+        vec![
+            Event::PointerMoved(pointer),
+            Event::MouseWheel {
+                unit: egui::MouseWheelUnit::Point,
+                delta: egui::vec2(0.0, -400.0),
+                phase: egui::TouchPhase::Move,
+                source: egui::MouseWheelSource::Unknown,
+                modifiers: Modifiers::NONE,
+            },
+        ],
+    );
+    let output = frame(&mut app, &context, vec![]);
+    assert!(context.tessellate(output.shapes, output.pixels_per_point).iter().any(|primitive| {
+        matches!(&primitive.primitive, egui::epaint::Primitive::Mesh(mesh) if textures.contains(&mesh.texture_id))
+    }), "No diagram was painted in the information window");
 }
 
 #[test]

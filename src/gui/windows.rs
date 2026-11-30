@@ -2,6 +2,25 @@ use eframe::egui::{self, Align2, RichText};
 
 use super::{APP_TITLE, App};
 
+pub(super) fn install_images(ctx: &egui::Context) {
+    for (uri, bytes) in [
+        (
+            "bytes://grammar-fsm.png",
+            include_bytes!("../../pics/grammar/grammar-fsm.drawio.png").as_slice(),
+        ),
+        (
+            "bytes://grammar-fsm-const.png",
+            include_bytes!("../../pics/grammar/grammar-fsm-const.drawio.png").as_slice(),
+        ),
+        (
+            "bytes://grammar-fsm-type.png",
+            include_bytes!("../../pics/grammar/grammar-fsm-type.drawio.png").as_slice(),
+        ),
+    ] {
+        ctx.include_bytes(uri, bytes);
+    }
+}
+
 const HELP: &[(&str, &str)] = &[
     (
         "Файл › Создать (Ctrl+N)",

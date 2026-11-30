@@ -11,6 +11,7 @@ use super::{
 fn app_with_text(text: &str) -> (App, egui::Context) {
     let mut app = App::new();
     let context = egui::Context::default();
+    super::install_resources(&context);
     app.set_document(&context, text.into(), None);
     (app, context)
 }

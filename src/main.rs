@@ -19,7 +19,7 @@ fn main() -> eframe::Result {
         gui::APP_TITLE,
         options,
         Box::new(|creation_context| {
-            gui::install_fonts(&creation_context.egui_ctx);
+            gui::install_resources(&creation_context.egui_ctx);
             Ok(Box::new(gui::App::new()))
         }),
     )

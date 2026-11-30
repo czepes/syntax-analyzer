@@ -1830,6 +1830,7 @@ dependencies = [
  "eframe",
  "egui-file-dialog",
  "egui_commonmark",
+ "image",
 ]
 
 [[package]]

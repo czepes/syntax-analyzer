@@ -149,7 +149,12 @@ impl eframe::App for App {
     }
 }
 
-pub(crate) fn install_fonts(ctx: &egui::Context) {
+pub(crate) fn install_resources(ctx: &egui::Context) {
+    install_fonts(ctx);
+    windows::install_images(ctx);
+}
+
+fn install_fonts(ctx: &egui::Context) {
     let mut fonts = egui::FontDefinitions::default();
     fonts.font_data.insert(
         "iosevka".to_owned(),
