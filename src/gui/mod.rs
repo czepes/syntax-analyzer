@@ -23,7 +23,7 @@ use self::{
     files::{Pending, Purpose},
 };
 
-pub(crate) const APP_TITLE: &str = "Rust Language Processor";
+pub(crate) const APP_TITLE: &str = "Rust Syntax Analyzer";
 
 pub(crate) const OUTPUT_FONT_MIN: f32 = 8.0;
 pub(crate) const OUTPUT_FONT_MAX: f32 = 40.0;

@@ -1,5 +1,5 @@
 [package]
-name = "language-processor"
+name = "syntax-analyzer"
 version = "0.1.0"
 edition = "2024"
 

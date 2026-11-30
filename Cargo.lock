@@ -1823,18 +1823,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "language-processor"
-version = "0.1.0"
-dependencies = [
- "arboard",
- "eframe",
- "egui-file-dialog",
- "egui_commonmark",
- "image",
- "unicode-segmentation",
-]
-
-[[package]]
 name = "libc"
 version = "0.2.191"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3321,6 +3309,18 @@ dependencies = [
  "proc-macro2",
  "quote",
  "syn 3.0.9",
+]
+
+[[package]]
+name = "syntax-analyzer"
+version = "0.1.0"
+dependencies = [
+ "arboard",
+ "eframe",
+ "egui-file-dialog",
+ "egui_commonmark",
+ "image",
+ "unicode-segmentation",
 ]
 
 [[package]]
