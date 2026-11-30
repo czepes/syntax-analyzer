@@ -1,4 +1,9 @@
 use eframe::egui::{self, Align, Label, Layout, RichText, Sense};
+use unicode_segmentation::UnicodeSegmentation;
+
+#[cfg(test)]
+#[path = "tests/truncation.rs"]
+mod tests;
 
 use crate::analyzer::{Kind, Message};
 
@@ -163,30 +168,68 @@ impl App {
     }
 
     pub(super) fn status_bar(&mut self, ui: &mut egui::Ui) {
-        egui::Panel::bottom("status").show(ui, |ui| {
-            ui.horizontal(|ui| {
-                ui.add(
-                    Label::new(format!(
-                        "Строка: {}, столбец: {}",
-                        self.cursor_pos.0, self.cursor_pos.1
-                    ))
-                    .truncate(),
+        let frame = egui::Frame::side_top_panel(ui.style());
+        let margins = frame.total_margin().sum();
+        let single_row = ui.available_width() - margins.x >= 900.0;
+        let row_height = ui.spacing().interact_size.y.max(
+            ui.text_style_height(&egui::TextStyle::Button) + 2.0 * ui.spacing().button_padding.y,
+        );
+        let height = if single_row {
+            row_height
+        } else {
+            2.0 * row_height + ui.spacing().item_spacing.y
+        };
+        egui::Panel::bottom("status")
+            .frame(frame)
+            .exact_size(height + margins.y)
+            .show(ui, |ui| {
+                let position = format!(
+                    "Строка: {}, столбец: {}",
+                    self.cursor_pos.0, self.cursor_pos.1
                 );
-                ui.separator();
-                status_label(ui, &self.status);
+                let document_path = self
+                    .document
+                    .path
+                    .as_ref()
+                    .map(|path| path.display().to_string())
+                    .unwrap_or_else(|| "Новый документ".into());
+                if !single_row {
+                    ui.horizontal(|ui| {
+                        ui.add(Label::new(&position).truncate());
+                        ui.separator();
+                        status_label(ui, &self.status, false);
+                    });
+                }
+                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                    self.font_controls(ui);
+                    ui.separator();
+                    if single_row {
+                        ui.allocate_ui_with_layout(
+                            ui.available_size(),
+                            Layout::left_to_right(Align::Center),
+                            |ui| {
+                                ui.add(Label::new(&position).truncate());
+                                ui.separator();
+                                ui.columns(2, |columns| {
+                                    for (column, (text, truncate_start)) in columns
+                                        .iter_mut()
+                                        .zip([(&document_path, true), (&self.status, false)])
+                                    {
+                                        column.with_layout(
+                                            Layout::left_to_right(Align::Center),
+                                            |ui| {
+                                                status_label(ui, text, truncate_start);
+                                            },
+                                        );
+                                    }
+                                });
+                            },
+                        );
+                    } else {
+                        status_label(ui, &document_path, true);
+                    }
+                });
             });
-            let path = self
-                .document
-                .path
-                .as_ref()
-                .map(|path| path.display().to_string())
-                .unwrap_or_else(|| "Новый документ".into());
-            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                self.font_controls(ui);
-                ui.separator();
-                status_label(ui, &format!("Файл: {path}"));
-            });
-        });
     }
 
     fn font_controls(&mut self, ui: &mut egui::Ui) {
@@ -249,14 +292,45 @@ impl App {
     }
 }
 
-fn status_label(ui: &mut egui::Ui, text: &str) {
+fn status_label(ui: &mut egui::Ui, text: &str, truncate_start: bool) {
     ui.allocate_ui_with_layout(
         egui::vec2(ui.available_width(), ui.spacing().interact_size.y),
         Layout::left_to_right(Align::Center),
         |ui| {
-            ui.add(Label::new(text).truncate()).on_hover_text(text);
+            let display = if truncate_start {
+                let font = egui::FontSelection::Default.resolve(ui.style());
+                truncate_left(text, ui.available_width(), |candidate| {
+                    ui.painter()
+                        .layout_no_wrap(
+                            candidate.to_owned(),
+                            font.clone(),
+                            ui.visuals().text_color(),
+                        )
+                        .size()
+                        .x
+                })
+            } else {
+                text.to_owned()
+            };
+            ui.add(Label::new(display).truncate()).on_hover_text(text);
         },
     );
+}
+
+fn truncate_left(text: &str, width: f32, measure: impl Fn(&str) -> f32) -> String {
+    if measure(text) <= width {
+        return text.to_owned();
+    }
+    let boundaries: Vec<_> = text
+        .grapheme_indices(true)
+        .map(|(index, _)| index)
+        .chain(std::iter::once(text.len()))
+        .collect();
+    let first =
+        boundaries.partition_point(|&index| measure(&format!("…{}", &text[index..])) > width);
+    boundaries
+        .get(first)
+        .map_or_else(String::new, |&index| format!("…{}", &text[index..]))
 }
 
 fn menu_items(ui: &mut egui::Ui, actions: &mut Vec<Action>, items: &[(&str, &str, Action)]) {

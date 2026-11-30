@@ -64,8 +64,17 @@ fn painted_text(output: &egui::FullOutput) -> String {
 }
 
 fn click_text(app: &mut App, context: &egui::Context, label: &str) -> egui::FullOutput {
-    let _ = frame(app, context, vec![]);
-    let output = frame(app, context, vec![]);
+    click_text_at_size(app, context, label, egui::vec2(980.0, 720.0))
+}
+
+fn click_text_at_size(
+    app: &mut App,
+    context: &egui::Context,
+    label: &str,
+    size: egui::Vec2,
+) -> egui::FullOutput {
+    let _ = frame_at_size(app, context, vec![], size);
+    let output = frame_at_size(app, context, vec![], size);
     let position = output
         .shapes
         .iter()
@@ -87,12 +96,13 @@ fn click_text(app: &mut App, context: &egui::Context, label: &str) -> egui::Full
         pressed,
         modifiers: Modifiers::NONE,
     };
-    let _ = frame(
+    let _ = frame_at_size(
         app,
         context,
         vec![Event::PointerMoved(position), button_event(true)],
+        size,
     );
-    frame(app, context, vec![button_event(false)])
+    frame_at_size(app, context, vec![button_event(false)], size)
 }
 
 fn status_text_rects(output: &egui::FullOutput) -> Vec<(String, egui::Rect)> {
@@ -119,18 +129,22 @@ fn status_text_rects(output: &egui::FullOutput) -> Vec<(String, egui::Rect)> {
             .any(|prefix| label.starts_with(prefix))
                 || label.ends_with(" pt")
                 || label.parse::<f32>().is_ok()
-                || label.starts_with('/');
+                || label.starts_with('/')
+                || label.starts_with('…');
             is_status.then(|| {
-                (
-                    label.to_owned(),
-                    text.galley.rect.translate(text.pos.to_vec2()),
-                )
+                let rect = text.galley.rect.translate(text.pos.to_vec2());
+                assert!(
+                    shape.clip_rect.contains_rect(rect),
+                    "Clipped status label: {label}: {rect:?} by {:?}",
+                    shape.clip_rect
+                );
+                (label.to_owned(), rect)
             })
         })
         .collect()
 }
 
-fn assert_status_fits(output: &egui::FullOutput, size: egui::Vec2) {
+fn assert_status_fits(output: &egui::FullOutput, size: egui::Vec2, single_row: bool) {
     let texts = status_text_rects(output);
     for prefix in ["Строка:", "редактор:", "вывод:"] {
         assert!(texts.iter().any(|(text, _)| text.starts_with(prefix)));
@@ -150,7 +164,13 @@ fn assert_status_fits(output: &egui::FullOutput, size: egui::Vec2) {
             .1
     };
     let position = rect_for("Строка:");
-    let path = rect_for("Файл:");
+    let path = texts
+        .iter()
+        .find(|(text, _)| {
+            text.starts_with('/') || text.starts_with('…') || text == "Новый документ"
+        })
+        .expect("Missing document path")
+        .1;
     let fonts = rect_for("Размер шрифта");
     let status = texts
         .iter()
@@ -161,10 +181,20 @@ fn assert_status_fits(output: &egui::FullOutput, size: egui::Vec2) {
         })
         .expect("Missing action status")
         .1;
-    assert!((position.center().y - status.center().y).abs() < 1.0);
+    assert!(
+        (position.center().y - status.center().y).abs() < 1.0,
+        "Position {position:?}, status {status:?}, size {size:?}"
+    );
     assert!((path.center().y - fonts.center().y).abs() < 1.0);
-    assert!(position.bottom() < path.top());
-    assert!((position.left() - path.left()).abs() < 1.0);
+    if single_row {
+        assert!((position.center().y - path.center().y).abs() < 1.0);
+        assert!(position.right() < path.left());
+        assert!(path.right() < status.left());
+        assert!(status.right() < fonts.left());
+    } else {
+        assert!(position.bottom() < path.top());
+        assert!((position.left() - path.left()).abs() < 1.0);
+    }
     assert!(position.left() < 10.0);
     assert!(position.right() < status.left());
     assert!(path.right() < fonts.left());
@@ -213,30 +243,82 @@ fn saved_and_opened_file_status_fits_without_overlapping_at_supported_sizes() {
                 "{}",
                 painted_text(&output)
             );
-            assert_status_fits(&output, size);
+            assert_status_fits(&output, size, size.x >= 916.0);
         }
         app.load(&context, path.clone());
         let output = frame_at_size(&mut app, &context, vec![], size);
         assert!(painted_text(&output).contains("Открыт файл:"));
-        assert_status_fits(&output, size);
+        assert_status_fits(&output, size, size.x >= 916.0);
     }
 }
 
 #[test]
 fn new_document_status_and_font_controls_fit_after_window_resize() {
     let (mut app, context) = app_with_text("");
-    for width in [1440.0, 680.0, 980.0] {
+    for width in [1440.0, 680.0, 1200.0, 980.0, 1920.0, 909.0] {
         let size = egui::vec2(width, 420.0);
         let output = frame_at_size(&mut app, &context, vec![], size);
-        assert!(painted_text(&output).contains("Новый документ"));
+        assert!(
+            painted_text(&output).contains("Новый документ"),
+            "Width {width}: {}",
+            painted_text(&output)
+        );
         assert!(painted_text(&output).contains("Готово"));
-        assert_status_fits(&output, size);
+        assert_status_fits(&output, size, size.x >= 916.0);
+    }
+}
+
+#[test]
+fn status_switches_rows_at_the_available_width_boundary() {
+    let (mut app, context) = app_with_text("");
+    let margins = egui::Frame::side_top_panel(&context.global_style())
+        .total_margin()
+        .sum();
+    for (available, single_row) in [(899.0, false), (900.0, true), (899.0, false)] {
+        let size = egui::vec2(available + margins.x, 420.0);
+        let output = frame_at_size(&mut app, &context, vec![], size);
+        assert_status_fits(&output, size, single_row);
+    }
+}
+
+#[test]
+fn status_font_buttons_keep_their_padding_inside_the_panel() {
+    let (mut app, context) = app_with_text("");
+    context.global_style_mut(|style| style.spacing.button_padding.y = 10.0);
+    for width in [680.0, 1440.0, 680.0] {
+        let size = egui::vec2(width, 720.0);
+        let output = frame_at_size(&mut app, &context, vec![], size);
+        assert_status_fits(&output, size, width > 1200.0);
+        for (_, text_rect) in status_text_rects(&output)
+            .into_iter()
+            .filter(|(text, _)| text.ends_with(" pt"))
+        {
+            let button = output
+                .shapes
+                .iter()
+                .find_map(|shape| match &shape.shape {
+                    egui::Shape::Rect(rect)
+                        if rect.rect.contains(text_rect.center()) && rect.rect.width() < 100.0 =>
+                    {
+                        Some((rect.rect, shape.clip_rect))
+                    }
+                    _ => None,
+                })
+                .expect("Missing font button background");
+            assert!(button.1.contains_rect(button.0), "Clipped font button");
+        }
     }
 }
 
 #[test]
 fn truncated_status_and_path_show_the_full_text_on_hover() {
-    for prefix in ["Сохранено:", "Файл:"] {
+    for (width, document) in [
+        (680.0, false),
+        (680.0, true),
+        (1440.0, false),
+        (1440.0, true),
+    ] {
+        let size = egui::vec2(width, 720.0);
         let (mut app, context) = app_with_text("");
         let path = format!("/{}константы.rs", "очень-длинный-каталог/".repeat(20));
         app.document.path = Some(path.clone().into());
@@ -245,45 +327,118 @@ fn truncated_status_and_path_show_the_full_text_on_hover() {
             style.interaction.tooltip_delay = 0.0;
             style.interaction.show_tooltips_only_when_still = false;
         });
-        let _ = frame(&mut app, &context, vec![]);
-        let output = frame(&mut app, &context, vec![]);
+        let _ = frame_at_size(&mut app, &context, vec![], size);
+        let output = frame_at_size(&mut app, &context, vec![], size);
+        let full_text = if document {
+            path.clone()
+        } else {
+            app.status.clone()
+        };
         let text = output
             .shapes
             .iter()
             .find_map(|shape| match &shape.shape {
-                egui::Shape::Text(text) if text.galley.text().starts_with(prefix) => Some(text),
+                egui::Shape::Text(text)
+                    if if document {
+                        text.galley.text().starts_with('/') || text.galley.text().starts_with('…')
+                    } else {
+                        text.galley.text().starts_with("Сохранено:")
+                    } =>
+                {
+                    Some(text)
+                }
                 _ => None,
             })
             .unwrap();
-        assert!(text.galley.elided);
-        let label = text.galley.text().to_owned();
+        let visible: String = text.galley.rows[0]
+            .glyphs
+            .iter()
+            .map(|glyph| glyph.chr)
+            .collect();
+        assert_ne!(visible, full_text);
         let position = text.pos + text.galley.rect.center().to_vec2();
-        let _ = frame(&mut app, &context, vec![Event::PointerMoved(position)]);
-        let output = frame(&mut app, &context, vec![]);
+        let _ = frame_at_size(
+            &mut app,
+            &context,
+            vec![Event::PointerMoved(position)],
+            size,
+        );
+        let output = frame_at_size(&mut app, &context, vec![], size);
         assert!(
             output.shapes.iter().any(|shape| {
                 matches!(&shape.shape, egui::Shape::Text(text)
-                if text.galley.text() == label && !text.galley.elided)
+                if text.galley.text() == full_text && !text.galley.elided)
             }),
-            "Full tooltip missing: {prefix}"
+            "Full tooltip missing: {full_text}"
         );
     }
 }
 
 #[test]
-fn status_font_controls_edit_the_correct_font_and_keep_their_limits() {
-    let (mut app, context) = app_with_text("");
-    for (label, value, editor, output) in [
-        ("30", "99", 60.0, 15.0),
-        ("15", "99", 60.0, 40.0),
-        ("60", "0", 8.0, 40.0),
-        ("40", "0", 8.0, 8.0),
+fn document_path_truncates_on_the_left_and_keeps_the_filename_visible() {
+    let filename = "константы.rs";
+    for path in [
+        filename.to_owned(),
+        format!("/tmp/{filename}"),
+        format!("/{}{filename}", "длинный-каталог/".repeat(20)),
     ] {
-        let _ = click_text(&mut app, &context, label);
-        let _ = frame(&mut app, &context, vec![Event::Text(value.into())]);
-        let _ = frame(&mut app, &context, vec![key(Key::Enter, Modifiers::NONE)]);
-        assert_eq!(app.editor_font, editor);
-        assert_eq!(app.output_font, output);
+        for width in [680.0, 980.0, 1440.0] {
+            let (mut app, context) = app_with_text("");
+            app.document.path = Some(path.clone().into());
+            let size = egui::vec2(width, 720.0);
+            let output = frame_at_size(&mut app, &context, vec![], size);
+            let (text, clip_rect) = output
+                .shapes
+                .iter()
+                .find_map(|shape| match &shape.shape {
+                    egui::Shape::Text(text) if text.galley.text().ends_with(filename) => {
+                        Some((text, shape.clip_rect))
+                    }
+                    _ => None,
+                })
+                .expect("Missing document path");
+            let visible: String = text.galley.rows[0]
+                .glyphs
+                .iter()
+                .map(|glyph| glyph.chr)
+                .collect();
+            assert!(visible.ends_with(filename), "Width {width}: {visible}");
+            if path.len() > 100 {
+                assert!(
+                    visible.starts_with('…'),
+                    "Expected left truncation: {visible}"
+                );
+                assert!(path.ends_with(visible.trim_start_matches('…')));
+            } else {
+                assert_eq!(visible, path);
+            }
+            assert!(clip_rect.contains_rect(text.galley.rect.translate(text.pos.to_vec2())));
+        }
+    }
+}
+
+#[test]
+fn status_font_controls_edit_the_correct_font_and_keep_their_limits() {
+    for width in [680.0, 1440.0] {
+        let (mut app, context) = app_with_text("");
+        let size = egui::vec2(width, 720.0);
+        for (label, value, editor, output) in [
+            ("30", "99", 60.0, 15.0),
+            ("15", "99", 60.0, 40.0),
+            ("60", "0", 8.0, 40.0),
+            ("40", "0", 8.0, 8.0),
+        ] {
+            let _ = click_text_at_size(&mut app, &context, label, size);
+            let _ = frame_at_size(&mut app, &context, vec![Event::Text(value.into())], size);
+            let _ = frame_at_size(
+                &mut app,
+                &context,
+                vec![key(Key::Enter, Modifiers::NONE)],
+                size,
+            );
+            assert_eq!(app.editor_font, editor);
+            assert_eq!(app.output_font, output);
+        }
     }
 }
 

@@ -1831,6 +1831,7 @@ dependencies = [
  "egui-file-dialog",
  "egui_commonmark",
  "image",
+ "unicode-segmentation",
 ]
 
 [[package]]

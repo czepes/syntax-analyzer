@@ -9,6 +9,7 @@ egui-file-dialog = "0.16"
 arboard = "3"
 egui_commonmark = "0.26.0"
 image = { version = "0.25", default-features = false, features = ["png"] }
+unicode-segmentation = "1"
 
 [profile.release]
 opt-level = 3
