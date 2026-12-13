@@ -34,9 +34,6 @@ impl<'a> Parser<'a> {
 
     fn run(mut self) -> Vec<Message> {
         self.input.skip_separators();
-        if self.input.peek().is_none() {
-            self.report_eof(&START);
-        }
         while self.input.peek().is_some() {
             self.declaration();
             self.input.skip_separators();

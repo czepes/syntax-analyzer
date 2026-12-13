@@ -1,5 +1,5 @@
+use super::analyze;
 use crate::analyzer::{Kind, Message};
-use super::{analyze};
 
 fn errors(source: &str) -> Vec<Message> {
     analyze(source)
@@ -94,16 +94,15 @@ fn accepts_line_comments_at_declaration_boundaries() {
 }
 
 #[test]
-fn comment_only_documents_still_require_a_declaration() {
-    for (source, position) in [
-        ("//", (1, 3, 0)),
-        ("//🦀ё", (1, 5, 0)),
-        ("//\r\n  //🦀\n", (3, 1, 0)),
-    ] {
-        let messages = errors(source);
+fn comment_only_documents_are_valid() {
+    for source in ["//", "//🦀ё", "//\r\n  //🦀\n"] {
+        let messages = analyze(source);
         assert_eq!(messages.len(), 1, "{source:?}");
-        assert_error(&messages[0], position, "конец ввода");
-        assert!(messages[0].text.contains("'c'"));
+        assert!(messages[0].kind == Kind::Info);
+        assert_eq!(
+            messages[0].text,
+            "FSM: Синтаксический анализ завершён: объявлений без ошибок — 0; после нейтрализации — 0; ошибок — 0."
+        );
     }
 }
 
@@ -250,7 +249,7 @@ fn irons_preserves_state_and_tracks_character_positions() {
 #[test]
 fn reports_eof_for_every_incomplete_prefix() {
     let source = "const A:f32=-1.25E-10f64;";
-    for end in 0..source.len() {
+    for end in 1..source.len() {
         let prefix = &source[..end];
         let errors = errors(prefix);
         assert_eq!(errors.len(), 1, "Prefix: {prefix:?}");
@@ -260,11 +259,15 @@ fn reports_eof_for_every_incomplete_prefix() {
 }
 
 #[test]
-fn empty_and_whitespace_only_documents_require_a_declaration() {
-    for (source, line, col) in [("", 1, 1), (" \r\n\t", 2, 2)] {
-        let errors = errors(source);
-        assert_eq!(errors.len(), 1);
-        assert_error(&errors[0], (line, col, 0), "'c'");
+fn empty_and_whitespace_only_documents_are_valid() {
+    for source in ["", " ", " \r\n\t\u{2003}"] {
+        let messages = analyze(source);
+        assert_eq!(messages.len(), 1, "{source:?}");
+        assert!(messages[0].kind == Kind::Info);
+        assert_eq!(
+            messages[0].text,
+            "FSM: Синтаксический анализ завершён: объявлений без ошибок — 0; после нейтрализации — 0; ошибок — 0."
+        );
     }
 }
 

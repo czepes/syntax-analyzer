@@ -37,11 +37,36 @@ fn antlr_analyzes_documents_with_the_same_boundary_rules_as_fsm() {
 }
 
 #[test]
+fn both_parsers_accept_empty_and_separator_only_documents() {
+    for parser in [ParserKind::Fsm, ParserKind::Antlr] {
+        for source in [
+            "",
+            " ",
+            " \r\n\t\u{2003}",
+            "//",
+            "//🦀ё",
+            " \t// первый\r\n// второй\n\u{2003}",
+        ] {
+            let messages = parser.analyze(source);
+            assert_eq!(
+                messages.len(),
+                1,
+                "{parser:?}: {source:?}: {:?}",
+                messages
+                    .iter()
+                    .map(|message| &message.text)
+                    .collect::<Vec<_>>()
+            );
+            assert!(messages[0].kind == Kind::Info, "{parser:?}: {source:?}");
+            assert!(messages[0].text.starts_with(parser.label()));
+            assert!(messages[0].text.contains("ошибок — 0"));
+        }
+    }
+}
+
+#[test]
 fn antlr_rejects_invalid_forms_instead_of_accepting_recovered_trees() {
     for source in [
-        "",
-        "//🦀",
-        " \r\n\t",
         "const A:f32=1;",
         "const A:f32=1.e2;",
         "const A:f32=1.f32;",
@@ -205,7 +230,7 @@ fn antlr_errors_use_one_based_character_positions_and_unicode_lengths() {
 #[test]
 fn antlr_rejects_every_incomplete_prefix() {
     let source = "const A:f32=-1.25E-10f64;";
-    for end in 0..source.len() {
+    for end in 1..source.len() {
         let prefix = &source[..end];
         assert!(!errors(prefix).is_empty(), "Accepted: {prefix:?}");
     }
@@ -214,7 +239,6 @@ fn antlr_rejects_every_incomplete_prefix() {
 #[test]
 fn antlr_reports_zero_length_eof_at_token_boundaries() {
     for source in [
-        "",
         "const",
         "const ",
         "const A",

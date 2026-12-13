@@ -683,8 +683,26 @@ fn typing_removes_only_the_edited_highlight_and_stale_rows_do_not_restore_it() {
 }
 
 #[test]
+fn empty_analysis_has_only_a_success_summary_and_no_error_markers() {
+    for parser in ["FSM", "ANTLR"] {
+        for source in ["", " \r\n\t\u{2003}", "// ёж 🦀\r\n// хвост"] {
+            let (mut app, context) = app_with_text(source);
+            let _ = click_text(&mut app, &context, parser);
+            let _ = frame(&mut app, &context, vec![key(Key::F5, Modifiers::NONE)]);
+            let output = frame(&mut app, &context, vec![]);
+            assert_eq!(app.messages.len(), 1, "{parser}: {source:?}");
+            assert!(app.messages[0].kind == crate::analyzer::Kind::Info);
+            assert!(app.messages[0].text.contains("ошибок — 0"));
+            assert_eq!(app.status, format!("Анализ выполнен ({parser})"));
+            assert!(app.diagnostics.visible().next().is_none());
+            assert!(diagnostic_rects(&output).is_empty());
+        }
+    }
+}
+
+#[test]
 fn eof_error_has_a_visible_marker_that_disappears_when_typing() {
-    for source in ["", "const A:f32=1."] {
+    for source in ["const A:f32=1.", "const B:f64=1e+"] {
         let (mut app, context) = app_with_text(source);
         let _ = frame(&mut app, &context, vec![key(Key::F5, Modifiers::NONE)]);
         let output = frame(&mut app, &context, vec![]);

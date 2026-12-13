@@ -3,7 +3,7 @@ parser grammar RealConstParser;
 options { tokenVocab=RealConstLexer; }
 
 document
-    : separators declaration (separators declaration)* separators EOF
+    : separators (declaration separators)* EOF
     ;
 
 declaration
