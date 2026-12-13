@@ -5,7 +5,7 @@ use unicode_segmentation::UnicodeSegmentation;
 #[path = "tests/truncation.rs"]
 mod tests;
 
-use crate::analyzer::{Kind, Message};
+use crate::analyzer::{Kind, Message, ParserKind};
 
 use super::{
     App, EDITOR_FONT_MAX, EDITOR_FONT_MIN, OUTPUT_FONT_MAX, OUTPUT_FONT_MIN,
@@ -164,6 +164,16 @@ impl App {
                     ),
                 ],
             );
+        });
+    }
+
+    pub(super) fn parser_panel(&mut self, ui: &mut egui::Ui) {
+        ui.horizontal(|ui| {
+            ui.label("Парсер:");
+            ui.selectable_value(&mut self.parser, ParserKind::Fsm, "FSM")
+                .on_hover_text("Конечный автомат с нейтрализацией ошибок методом Айронса");
+            ui.selectable_value(&mut self.parser, ParserKind::Antlr, "ANTLR")
+                .on_hover_text("Сгенерированный parser и antlr-rust-runtime 0.30.0");
         });
     }
 

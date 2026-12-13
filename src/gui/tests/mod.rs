@@ -1,5 +1,6 @@
 mod files;
 mod ui;
+mod diagnostics;
 
 use eframe::egui;
 

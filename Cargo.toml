@@ -4,12 +4,16 @@ version = "0.1.0"
 edition = "2024"
 
 [dependencies]
-eframe = "0.37"
-egui-file-dialog = "0.16"
+antlr-rust-runtime = "=0.30.0"
+eframe = "0.38"
+egui-file-dialog = "0.17"
 arboard = "3"
-egui_commonmark = "0.26.0"
+egui_commonmark = "0.27.0"
 image = { version = "0.25", default-features = false, features = ["png"] }
 unicode-segmentation = "1"
+
+[build-dependencies]
+antlr-rust-codegen = "=0.30.0"
 
 [profile.release]
 opt-level = 3

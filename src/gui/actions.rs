@@ -1,7 +1,5 @@
 use eframe::egui::{self, Key, KeyboardShortcut, Modifiers};
 
-use crate::analyzer;
-
 use super::{App, files::Pending, windows::InfoTopic};
 
 #[derive(Clone, Copy, PartialEq)]
@@ -80,9 +78,9 @@ impl App {
             Action::Edit(action) => self.perform_edit_action(ctx, action),
             Action::View(action) => self.perform_view_action(action),
             Action::Run => {
-                self.messages = analyzer::analyze(&self.document.text);
+                self.messages = self.parser.analyze(&self.document.text);
                 self.diagnostics.reset(&self.document.text, &self.messages);
-                self.status = "Анализ выполнен".into();
+                self.status = format!("Анализ выполнен ({})", self.parser.label());
             }
         }
         self.diagnostics.sync(&self.document.text);

@@ -105,6 +105,29 @@ fn click_text_at_size(
     frame_at_size(app, context, vec![button_event(false)], size)
 }
 
+#[test]
+fn parser_panel_switches_the_backend_used_by_f5() {
+    let (mut app, context) = app_with_text("const A:f32=1.;");
+    let output = frame(&mut app, &context, vec![]);
+    let text = painted_text(&output);
+    assert!(text.contains("Парсер:"));
+    assert!(text.contains("FSM"));
+    assert!(text.contains("ANTLR"));
+
+    click_text(&mut app, &context, "ANTLR");
+    frame(&mut app, &context, vec![key(Key::F5, Modifiers::NONE)]);
+    assert!(app.status.contains("ANTLR"));
+    assert_eq!(app.messages.len(), 1);
+    assert!(app.messages[0].text.contains("ANTLR"));
+    assert!(app.document.text == "const A:f32=1.;");
+
+    click_text(&mut app, &context, "FSM");
+    frame(&mut app, &context, vec![key(Key::F5, Modifiers::NONE)]);
+    assert!(app.status.contains("FSM"));
+    assert_eq!(app.messages.len(), 1);
+    assert!(app.messages[0].text.contains("без ошибок — 1"));
+}
+
 fn status_text_rects(output: &egui::FullOutput) -> Vec<(String, egui::Rect)> {
     output
         .shapes
@@ -533,7 +556,7 @@ fn typing_and_shortcuts_work_through_the_rendered_editor() {
     assert_eq!(app.document.text, "// ёж\nconst X: f32 = 1.0;");
 
     let _ = frame(&mut app, &context, vec![key(Key::F5, Modifiers::NONE)]);
-    assert_eq!(app.status, "Анализ выполнен");
+    assert_eq!(app.status, "Анализ выполнен (FSM)");
     assert!(
         app.messages
             .iter()
@@ -565,6 +588,26 @@ fn diagnostic_rects(output: &egui::FullOutput) -> Vec<egui::Rect> {
             _ => None,
         })
         .collect()
+}
+
+#[test]
+fn antlr_errors_are_highlighted_and_clickable_after_selecting_the_parser() {
+    let (mut app, context) = app_with_text("// ёж 🦀\r\nconst A:f32=🦀1.;");
+    click_text(&mut app, &context, "ANTLR");
+    click_text(&mut app, &context, "Пуск");
+    let output = frame(&mut app, &context, vec![]);
+    assert!(!diagnostic_rects(&output).is_empty());
+    let error = app.messages[0].text.clone();
+    assert!(error.starts_with("ANTLR: Ожидалось:"));
+    assert!(error.contains("цифры"));
+    assert!(error.contains("«🦀»"));
+    click_text(&mut app, &context, &error);
+    assert_eq!(app.selected_text(), "🦀");
+    app.replace_selection(&context, "");
+    frame(&mut app, &context, vec![key(Key::F5, Modifiers::NONE)]);
+    assert_eq!(app.messages.len(), 1);
+    assert!(app.messages[0].text.contains("ошибок — 0"));
+    assert!(app.diagnostics.visible().next().is_none());
 }
 
 #[test]

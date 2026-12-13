@@ -1,4 +1,5 @@
-use super::{Kind, Message, analyze};
+use crate::analyzer::{Kind, Message};
+use super::{analyze};
 
 fn errors(source: &str) -> Vec<Message> {
     analyze(source)
@@ -50,7 +51,7 @@ fn accepts_report_examples_and_all_number_forms() {
         assert_eq!(messages.len(), 1);
         assert_eq!(
             messages[0].text,
-            "Синтаксический анализ завершён: объявлений без ошибок — 1; после нейтрализации — 0; ошибок — 0."
+            "FSM: Синтаксический анализ завершён: объявлений без ошибок — 1; после нейтрализации — 0; ошибок — 0."
         );
     }
 }
@@ -86,7 +87,7 @@ fn accepts_line_comments_at_declaration_boundaries() {
         assert_eq!(
             messages[0].text,
             format!(
-                "Синтаксический анализ завершён: объявлений без ошибок — {declarations}; после нейтрализации — 0; ошибок — 0."
+                "FSM: Синтаксический анализ завершён: объявлений без ошибок — {declarations}; после нейтрализации — 0; ошибок — 0."
             )
         );
     }

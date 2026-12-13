@@ -13,7 +13,7 @@ mod tests;
 
 use std::cell::Cell;
 
-use crate::analyzer::Message;
+use crate::analyzer::{Message, ParserKind};
 use eframe::egui::{self, ViewportCommand};
 use egui_file_dialog::FileDialog;
 
@@ -37,6 +37,7 @@ pub(crate) struct App {
     document: Document,
 
     messages: Vec<Message>,
+    parser: ParserKind,
     diagnostics: DiagnosticHighlights,
     editor_font: f32,
     output_font: f32,
@@ -65,6 +66,7 @@ impl App {
         Self {
             document: Document::default(),
             messages: vec![],
+            parser: ParserKind::default(),
             diagnostics: DiagnosticHighlights::default(),
             editor_font: EDITOR_FONT_DEFAULT,
             output_font: OUTPUT_FONT_DEFAULT,
@@ -124,6 +126,9 @@ impl App {
         });
         egui::Panel::top("toolbar").show(ui, |ui| {
             self.toolbar(ui, &mut actions);
+        });
+        egui::Panel::top("parser").show(ui, |ui| {
+            self.parser_panel(ui);
         });
         self.status_bar(ui);
 
